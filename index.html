@@ -2021,6 +2021,7 @@ async function deleteProject(id){
     flujoSnap.forEach(d=>batch.delete(d.ref));
     batch.delete(firestore.collection('projects').doc(id));
     await batch.commit();
+    await _apBorrarDeProyecto(id);
   }catch(e){ console.error("deleteProject error:", e); _showSaveToast("❌ No se pudo borrar el proyecto en la nube.", "error"); }
 }
 async function saveQuote(q){
@@ -6109,6 +6110,257 @@ function _pdGuardarAnticipo(pid){
   p.anticipo=v; p.payStatus = (venta>0 && v>=venta) ? "pagado" : "anticipo";
   saveProject(p); save(); renderProjectsPage(); renderProjectDetail();
 }
+// ── ARCHIVOS DE PRODUCCIÓN (dibujos para cortar/grabar: DXF, SVG, PDF, AI, LightBurn, imágenes) ──
+// Se guardan en Firestore (privado, solo usuarios con sesión), compartidos entre las PCs del taller:
+//   archivosProd/{id}            → datos: projectId, quoteId, nombre, nota, tipo (file|link), tamaño…
+//   archivosProdPartes/{id}_{i}  → contenido del archivo en partes de ≤750 KB (base64, comprimido gzip)
+// También acepta ligas (Google Drive, etc.) para archivos muy pesados. Nunca se suben a ImgBB.
+const AP_COL="archivosProd", AP_PARTES="archivosProdPartes", AP_CHUNK=750000, AP_MAX=25*1024*1024;
+const _apCache={}, _apLoading={}, _apError={};
+function _apExt(n){ const m=String(n||"").toLowerCase().match(/\.([a-z0-9]+)$/); return m?m[1]:""; }
+function _apIcon(a){ if(a.kind==="link") return "🔗"; const e=_apExt(a.fileName||a.name);
+  return ({dxf:"📐",svg:"✒️",pdf:"📄",ai:"🎨",eps:"🎨",cdr:"🎨",lbrn:"🔦",lbrn2:"🔦",png:"🖼️",jpg:"🖼️",jpeg:"🖼️",webp:"🖼️",nc:"⚙️",gcode:"⚙️",tap:"⚙️",crv:"⚙️"})[e]||"📎"; }
+function _apSize(b){ b=Number(b||0); return b>=1048576?(b/1048576).toFixed(1)+" MB":b>=1024?Math.round(b/1024)+" KB":b+" B"; }
+function _apAuthQuotes(pid){ return db.quotes.filter(q=>q.projectId===pid && q.status==="authorized"); }
+function _apFolio(q){ return q?String(q.code||q.id.slice(0,6)).toUpperCase():""; }
+async function _apLoad(pid, force){
+  if(_apLoading[pid] || (_apCache[pid] && !force)) return;
+  _apLoading[pid]=true;
+  try{
+    const snap=await firestore.collection(AP_COL).where("projectId","==",pid).get();
+    _apCache[pid]=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+    delete _apError[pid];
+  }catch(e){ console.error("archivosProd load:", e); _apError[pid]=(e&&e.code)||"error"; _apCache[pid]=_apCache[pid]||[]; }
+  finally{ _apLoading[pid]=false; _apRefresh(pid); }
+}
+function _apRefresh(pid){ const el=document.getElementById("apCard"); if(el && el.getAttribute("data-pid")===pid){ const p=db.projects.find(x=>x.id===pid); if(p) el.outerHTML=_apCardHTML(p); } }
+function _apCardHTML(p){
+  const pid=p.id, auth=_apAuthQuotes(pid), list=_apCache[pid], err=_apError[pid];
+  if(list===undefined) setTimeout(()=>_apLoad(pid),0);
+  const open = auth.length>0 || (list&&list.length>0) || _apCardHTML._abierto===pid;
+  if(!open) return `<div id="apCard" data-pid="${pid}" class="card" style="padding:10px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <span class="card-sec">📐 Archivos de producción</span>
+      <span style="font-size:12px;color:var(--muted);">Se usan cuando la cotización está autorizada.</span>
+      <button class="btn small" onclick="_apCardHTML._abierto='${pid}';_apRefresh('${pid}')">Agregar de todos modos</button>
+    </div>`;
+  const qs = auth.length ? auth : db.quotes.filter(q=>q.projectId===pid);
+  const rows = (list||[]).map(a=>{
+    const q=db.quotes.find(x=>x.id===a.quoteId);
+    const meta=[a.kind==="link"?"Liga":(_apExt(a.fileName).toUpperCase()+" · "+_apSize(a.size)), q?("Folio "+_apFolio(q)):(a.quoteCode?("Folio "+a.quoteCode):""), String(a.createdAt||"").slice(0,10), a.createdBy?String(a.createdBy).split("@")[0]:""].filter(Boolean).join(" · ");
+    return `<div class="qrow" style="display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--border);">
+      <div style="font-size:22px;text-align:center;">${_apIcon(a)}</div>
+      <div style="min-width:0;">
+        <div style="font-size:13.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeAttr(a.fileName||a.url||"")}">${escapeHTML(a.name||a.fileName||"Archivo")}</div>
+        ${a.note?`<div style="font-size:12px;margin-top:2px;">${escapeHTML(a.note)}</div>`:""}
+        <div style="font-size:11px;color:var(--muted);margin-top:2px;">${escapeHTML(meta)}</div>
+      </div>
+      <div class="qrow-act" style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
+        <button class="btn small" onclick="_apAbrir('${pid}','${a.id}',false)" title="${a.kind==="link"?"Abrir liga":"Abrir"}">${a.kind==="link"?"Abrir ↗":"Abrir"}</button>
+        ${a.kind==="link"?"":`<button class="btn small" onclick="_apAbrir('${pid}','${a.id}',true)" title="Descargar"><i class="ti ti-download"></i></button>`}
+        <button class="btn small" onclick="_apEditar('${pid}','${a.id}')" title="Editar nombre o nota">✎</button>
+        <button class="btn small" onclick="_apBorrar('${pid}','${a.id}')" title="Borrar" style="color:var(--red);"><i class="ti ti-trash"></i></button>
+      </div>
+    </div>`;}).join("");
+  const errMsg = err==="permission-denied"
+    ? `<div style="padding:10px 14px;font-size:12px;color:var(--red);">⚠️ Falta activar el permiso de "Archivos de producción" en Firebase (reglas de Firestore).</div>`
+    : err ? `<div style="padding:10px 14px;font-size:12px;color:var(--red);">⚠️ No se pudieron cargar los archivos (${escapeHTML(err)}). <a href="#" onclick="_apLoad('${pid}',true);return false;">Reintentar</a></div>` : "";
+  return `<div id="apCard" data-pid="${pid}" class="card" style="padding:0;overflow:hidden;margin-bottom:12px;${auth.length?"border-left:4px solid var(--green);":""}">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--bg3);flex-wrap:wrap;">
+      <span class="card-sec">📐 Archivos de producción (${list?list.length:"…"})</span>
+      <button class="btn small" onclick="_vtAbrir('${pid}')">👷 Vista para taller</button>
+      <span style="font-size:11px;color:var(--muted);">DXF · SVG · PDF · AI · LightBurn · imágenes — se ven en las dos PCs</span>
+    </div>
+    ${list===undefined?`<div style="padding:14px;font-size:12px;color:var(--muted);">Cargando archivos…</div>`:(rows||(err?"":`<div style="padding:16px 14px;font-size:12.5px;color:var(--muted);text-align:center;">Todavía no hay dibujos. Sube aquí los archivos para cortar y grabar.</div>`))}
+    ${errMsg}
+    <div style="padding:10px 14px;border-top:1px solid var(--border);display:grid;gap:8px;">
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px;">
+        <div class="field" style="margin:0;padding:0 10px;"><select id="apQuote" style="background:transparent;border:none;color:var(--text);font-family:inherit;font-size:12.5px;width:100%;padding:8px 0;">
+          ${qs.map(q=>`<option value="${q.id}">Folio ${escapeHTML(_apFolio(q))}${q.status==="authorized"?" ✓":""} · ${escapeHTML(String(q.name||"").slice(0,40))}</option>`).join("")}
+          <option value="">(Sin cotización)</option></select></div>
+        <div class="field" style="margin:0;"><input id="apNote" maxlength="140" placeholder="Nota corta (ej. Termo dentista 360° – capa GRABADO)"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <label class="btn primary small" style="cursor:pointer;gap:6px;"><i class="ti ti-upload"></i> Subir archivos<input type="file" id="apFileInput" multiple accept=".dxf,.svg,.pdf,.ai,.eps,.cdr,.lbrn,.lbrn2,.png,.jpg,.jpeg,.webp,.nc,.gcode,.tap,.crv,.dwg,.zip,*/*" style="display:none" onchange="_apSubir('${pid}',this)"></label>
+        <div class="field" style="margin:0;flex:1;min-width:180px;"><input id="apLinkUrl" placeholder="…o pega una liga (Google Drive, etc.)"></div>
+        <div class="field" style="margin:0;flex:0 1 180px;"><input id="apLinkName" placeholder="Nombre de la liga"></div>
+        <button class="btn small" onclick="_apAgregarLiga('${pid}')">🔗 Agregar liga</button>
+      </div>
+      <div id="apStatus" style="font-size:12px;color:var(--muted);"></div>
+    </div>
+  </div>`;
+}
+function _apStatus(t,color){ const s=document.getElementById("apStatus"); if(s){ s.textContent=t; s.style.color=color||"var(--muted)"; } }
+function _apSel(){ const qid=(document.getElementById("apQuote")||{}).value||""; const q=db.quotes.find(x=>x.id===qid);
+  return { quoteId:qid, quoteCode:q?_apFolio(q):"", note:String((document.getElementById("apNote")||{}).value||"").trim() }; }
+function _apUser(){ try{ return (firebase.auth().currentUser||{}).email||""; }catch(e){ return ""; } }
+function _apB64(buf){ const u=new Uint8Array(buf); let s=""; for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); }
+function _apUnB64(b){ const s=atob(b), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i); return u; }
+async function _apGzip(buf){ if(typeof CompressionStream==="undefined") return null; return await new Response(new Blob([buf]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer(); }
+async function _apGunzip(u){ return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer(); }
+async function _apSubir(pid, input){
+  const files=[...(input.files||[])]; input.value=""; if(!files.length) return;
+  const sel=_apSel(); let ok=0;
+  for(const f of files){
+    if(f.size>AP_MAX){ alert(`"${f.name}" pesa ${_apSize(f.size)}. El máximo es ${_apSize(AP_MAX)}: súbelo a Google Drive y agrega la liga.`); continue; }
+    const id=uid();
+    try{
+      _apStatus(`Subiendo ${f.name}…`);
+      const raw=await f.arrayBuffer(); const gz=await _apGzip(raw);
+      const useGz=!!gz && gz.byteLength<raw.byteLength;
+      const b64=_apB64(useGz?gz:raw); const n=Math.max(1,Math.ceil(b64.length/AP_CHUNK));
+      for(let i=0;i<n;i++){
+        _apStatus(`Subiendo ${f.name}… ${Math.round((i/n)*100)}%`);
+        await firestore.collection(AP_PARTES).doc(id+"_"+i).set({archivoId:id, projectId:pid, i, data:b64.slice(i*AP_CHUNK,(i+1)*AP_CHUNK)});
+      }
+      const meta={projectId:pid, quoteId:sel.quoteId, quoteCode:sel.quoteCode, kind:"file", name:f.name, note:sel.note,
+        fileName:f.name, mime:f.type||"", size:f.size, partes:n, gzip:useGz, createdAt:new Date().toISOString(), createdBy:_apUser()};
+      await firestore.collection(AP_COL).doc(id).set(meta);
+      (_apCache[pid]=_apCache[pid]||[]).unshift({id,...meta}); ok++;
+    }catch(e){
+      console.error("archivosProd subir:", e);
+      try{ for(let i=0;i<60;i++) await firestore.collection(AP_PARTES).doc(id+"_"+i).delete(); }catch(_){}
+      const msg=e&&e.code==="permission-denied"?"falta activar el permiso en Firebase":(e.message||e);
+      _apStatus(`❌ No se pudo subir ${f.name}: ${msg}`,"var(--red)"); alert(`No se pudo subir "${f.name}": ${msg}`); _apRefresh(pid); return;
+    }
+  }
+  _apRefresh(pid); if(ok) _apStatus(`✅ ${ok} archivo${ok>1?"s":""} guardado${ok>1?"s":""}.`,"var(--green)");
+}
+async function _apAgregarLiga(pid){
+  let url=String((document.getElementById("apLinkUrl")||{}).value||"").trim();
+  if(!url){ alert("Pega la liga primero."); return; }
+  if(!/^https?:\/\//i.test(url)) url="https://"+url;
+  if(!/^https:\/\/[^\s]+$/i.test(url)){ alert("La liga debe empezar con https://"); return; }
+  const sel=_apSel(); const name=String((document.getElementById("apLinkName")||{}).value||"").trim() || url.replace(/^https?:\/\//,"").slice(0,60);
+  const id=uid(); const meta={projectId:pid, quoteId:sel.quoteId, quoteCode:sel.quoteCode, kind:"link", name, note:sel.note, url, createdAt:new Date().toISOString(), createdBy:_apUser()};
+  try{ await firestore.collection(AP_COL).doc(id).set(meta); (_apCache[pid]=_apCache[pid]||[]).unshift({id,...meta}); _apRefresh(pid); _apStatus("✅ Liga guardada.","var(--green)"); }
+  catch(e){ console.error("archivosProd liga:", e); alert("No se pudo guardar la liga: "+(e.code==="permission-denied"?"falta activar el permiso en Firebase":(e.message||e))); }
+}
+async function _apBlob(a){
+  const parts=[]; for(let i=0;i<Number(a.partes||1);i++){ const s=await firestore.collection(AP_PARTES).doc(a.id+"_"+i).get(); if(!s.exists) throw new Error("Falta una parte del archivo ("+(i+1)+"/"+a.partes+")"); parts.push(s.data().data||""); }
+  let bytes=_apUnB64(parts.join("")); if(a.gzip) bytes=new Uint8Array(await _apGunzip(bytes));
+  return new Blob([bytes],{type:a.mime||"application/octet-stream"});
+}
+async function _apAbrir(pid, id, descargar){
+  const a=(_apCache[pid]||[]).find(x=>x.id===id); if(!a) return;
+  if(a.kind==="link"){ window.open(a.url,"_blank","noopener"); return; }
+  const verEnPestana=!descargar && /^(application\/pdf|image\/)/.test(a.mime||"");
+  const w = verEnPestana ? window.open("","_blank") : null;
+  try{
+    _apStatus(`Bajando ${a.fileName}…`);
+    const blob=await _apBlob(a); const url=URL.createObjectURL(blob);
+    if(w){ w.location.href=url; }
+    else { const l=document.createElement("a"); l.href=url; l.download=a.fileName||a.name||"archivo"; document.body.appendChild(l); l.click(); l.remove(); }
+    setTimeout(()=>URL.revokeObjectURL(url),120000); _apStatus(`✅ ${a.fileName} listo${w?"":" (en Descargas)"}.`,"var(--green)");
+  }catch(e){ if(w) w.close(); console.error("archivosProd abrir:", e); _apStatus("❌ "+(e.message||e),"var(--red)"); alert("No se pudo abrir el archivo: "+(e.message||e)); }
+}
+async function _apEditar(pid, id){
+  const a=(_apCache[pid]||[]).find(x=>x.id===id); if(!a) return;
+  const name=prompt("Nombre:", a.name||""); if(name===null) return;
+  const note=prompt("Nota corta:", a.note||""); if(note===null) return;
+  try{ await firestore.collection(AP_COL).doc(id).set({name:name.trim()||a.name, note:note.trim()},{merge:true}); a.name=name.trim()||a.name; a.note=note.trim(); _apRefresh(pid); }
+  catch(e){ alert("No se pudo guardar: "+(e.message||e)); }
+}
+async function _apBorrar(pid, id){
+  const a=(_apCache[pid]||[]).find(x=>x.id===id); if(!a) return;
+  if(!confirm(`¿Borrar "${a.name}" de los archivos de producción?\nSe borra para las dos computadoras y no se puede deshacer.`)) return;
+  try{
+    await firestore.collection(AP_COL).doc(id).delete();
+    if(a.kind==="file") for(let i=0;i<Number(a.partes||1);i++) await firestore.collection(AP_PARTES).doc(id+"_"+i).delete();
+    _apCache[pid]=(_apCache[pid]||[]).filter(x=>x.id!==id); _apRefresh(pid); _apStatus("Archivo borrado.");
+  }catch(e){ alert("No se pudo borrar: "+(e.message||e)); }
+}
+async function _apBorrarDeProyecto(pid){
+  try{
+    const snap=await firestore.collection(AP_COL).where("projectId","==",pid).get();
+    for(const d of snap.docs){ const a=d.data(); for(let i=0;i<Number(a.partes||0);i++) await firestore.collection(AP_PARTES).doc(d.id+"_"+i).delete(); await d.ref.delete(); }
+    delete _apCache[pid];
+  }catch(e){ console.warn("archivosProd: no se borraron los archivos del proyecto", e); }
+}
+
+// ── VISTA PARA TALLER (orden de trabajo para el empleado): solo lectura, sin utilidad ni precio de venta ──
+function _vtQuotes(pid){
+  const all=db.quotes.filter(q=>q.projectId===pid);
+  const auth=all.filter(q=>q.status==="authorized");
+  return auth.length ? {qs:auth, auth:true} : {qs:all.filter(q=>q.pipelineStatus!=="lost"), auth:false};
+}
+// Quita líneas con precios de venta (el texto del cliente los trae): el taller solo ve costos.
+function _vtSinPrecios(t){ return String(t||"").split(/\r?\n/).filter(l=>!/\$\s?\d|precio|sin compromiso|anticipo/i.test(l)).join("\n").replace(/\n{3,}/g,"\n\n").trim(); }
+function _vtHTML(p, forPrint){
+  const {qs, auth}=_vtQuotes(p.id);
+  const files=(_apCache[p.id]||[]);
+  const photos=(loadPhotos(p.id)||[]).map(ph=>ph.url||ph.data||"").filter(Boolean);
+  const row=(k,v)=>v?`<tr><th>${k}</th><td>${escapeHTML(v)}</td></tr>`:"";
+  const cot=qs.map(q=>{
+    const b=quoteBreakdown(q), qty=Math.max(1,Number(q.qty||1));
+    const mat=(q.products||[]).map(r=>`<tr><td>${escapeHTML(r.desc||"")}</td><td class="n">${Number(r.qty||0)}</td><td class="n">${money(Number(r.unitPrice||0))}</td><td class="n">${money(Number(r.qty||0)*Number(r.unitPrice||0))}</td></tr>`).join("");
+    const rut=(q.routes||[]).map(r=>`<tr><td>${escapeHTML(r.routeName||"")}</td><td class="n">${Number(r.hours||0)} h</td><td class="n">${money(Number(r.rate||0))}/h</td><td class="n">${money(Number(r.hours||0)*Number(r.rate||0))}</td></tr>`).join("");
+    const ext=(q.extras||[]).map(r=>`<tr><td>${escapeHTML(r.desc||r.name||"Extra")}</td><td></td><td></td><td class="n">${money(Number(r.amount||0))}</td></tr>`).join("");
+    const hrs=(q.routes||[]).reduce((s,r)=>s+Number(r.hours||0),0);
+    return `<section class="vt-q">
+      <h3>Folio ${escapeHTML(_apFolio(q))} ${q.status==="authorized"?'<span class="ok">AUTORIZADA</span>':'<span class="warn">SIN AUTORIZAR</span>'} ${qty>1?`<span class="pill">× ${qty} piezas</span>`:""}</h3>
+      <div class="vt-name">${escapeHTML(q.name||"")}</div>
+      <div class="vt-grid">
+        ${q.refPhoto?`<img class="vt-ref" src="${escapeAttr(q.refPhoto)}" alt="Render">`:""}
+        <div class="vt-desc">${escapeHTML(_vtSinPrecios(q.clientDesc)||"Sin descripción en la cotización.").replace(/\n/g,"<br>")}</div>
+      </div>
+      <table class="vt-t"><thead><tr><th>Materiales</th><th class="n">Cant.</th><th class="n">Costo u.</th><th class="n">Costo</th></tr></thead><tbody>${mat||'<tr><td colspan="4" class="mut">Sin materiales capturados</td></tr>'}</tbody></table>
+      <table class="vt-t"><thead><tr><th>Mano de obra (rutas)</th><th class="n">Horas</th><th class="n">Tarifa</th><th class="n">Costo</th></tr></thead><tbody>${rut||'<tr><td colspan="4" class="mut">Sin rutas capturadas</td></tr>'}</tbody></table>
+      ${ext?`<table class="vt-t"><thead><tr><th>Extras (instalación, envío…)</th><th></th><th></th><th class="n">Costo</th></tr></thead><tbody>${ext}</tbody></table>`:""}
+      <div class="vt-tot"><span>Horas totales: <b>${money(hrs)} h</b></span><span>Costo directo (materiales + mano de obra)${qty>1?" por pieza":""}: <b>${money(b.mp+b.ruta)}</b></span></div>
+    </section>`;}).join("") || `<p class="mut">Este proyecto no tiene cotizaciones.</p>`;
+  const arch=files.length?files.map(a=>`<div class="vt-f"><span class="ic">${_apIcon(a)}</span><div class="fx"><b>${escapeHTML(a.name||a.fileName||"Archivo")}</b>${a.note?`<div>${escapeHTML(a.note)}</div>`:""}<div class="mut">${a.kind==="link"?"Liga":escapeHTML(_apExt(a.fileName).toUpperCase()+" · "+_apSize(a.size))}${a.quoteCode?" · Folio "+escapeHTML(a.quoteCode):""}</div></div>
+      ${forPrint?"":`<div class="bt"><button onclick="_apAbrir('${p.id}','${a.id}',false)">${a.kind==="link"?"Abrir ↗":"Abrir"}</button>${a.kind==="link"?"":`<button onclick="_apAbrir('${p.id}','${a.id}',true)">⬇ Descargar</button>`}</div>`}</div>`).join("")
+    : `<p class="mut">${_apCache[p.id]===undefined?"Cargando archivos…":"Todavía no hay archivos de producción."}</p>`;
+  return `<div class="vt">
+    <style>
+      .vt{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a;background:#fff;max-width:900px;margin:0 auto;padding:16px;font-size:14px;line-height:1.4}
+      .vt h1{font-size:22px;margin:0 0 2px}.vt h2{font-size:15px;text-transform:uppercase;letter-spacing:.5px;color:#475569;border-bottom:2px solid #0f172a;padding-bottom:4px;margin:22px 0 10px}
+      .vt h3{font-size:16px;margin:4px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.vt .ok{background:#16a34a;color:#fff;font-size:11px;padding:2px 8px;border-radius:99px}.vt .warn{background:#d97706;color:#fff;font-size:11px;padding:2px 8px;border-radius:99px}.vt .pill{background:#e2e8f0;font-size:12px;padding:2px 8px;border-radius:99px}
+      .vt .vt-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap;border-bottom:3px solid #0f172a;padding-bottom:10px}
+      .vt table.vt-info{border-collapse:collapse;width:100%}.vt table.vt-info th{text-align:left;color:#64748b;font-weight:600;padding:4px 10px 4px 0;white-space:nowrap;vertical-align:top;width:1%}.vt table.vt-info td{padding:4px 0;font-weight:600}
+      .vt .vt-q{border:1px solid #cbd5e1;border-radius:12px;padding:12px;margin-bottom:14px;break-inside:avoid}.vt .vt-name{color:#475569;margin-bottom:8px}
+      .vt .vt-grid{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:12px;margin-bottom:10px}.vt .vt-ref{width:100%;border-radius:10px;border:1px solid #e2e8f0}.vt .vt-desc{white-space:normal}
+      .vt table.vt-t{width:100%;border-collapse:collapse;margin:8px 0;font-size:13px}.vt .vt-t th{text-align:left;background:#f1f5f9;padding:6px;font-size:12px}.vt .vt-t td{padding:6px;border-bottom:1px solid #e2e8f0}.vt .n{text-align:right;white-space:nowrap}
+      .vt .vt-tot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#f8fafc;border-radius:8px;padding:8px 10px;margin-top:6px}
+      .vt .vt-fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}.vt .vt-fotos img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0}
+      .vt .vt-f{display:flex;gap:10px;align-items:center;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:8px}.vt .vt-f .ic{font-size:26px}.vt .vt-f .fx{flex:1;min-width:0}.vt .vt-f .bt{display:flex;gap:6px;flex-wrap:wrap}
+      .vt button{font:inherit;font-weight:700;padding:10px 14px;border-radius:10px;border:1px solid #0f172a;background:#fff;color:#0f172a;cursor:pointer}.vt button.pri{background:#0f172a;color:#fff}
+      .vt .mut{color:#64748b;font-size:12.5px}.vt .vt-bar{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-bottom:10px}
+      @media(max-width:640px){.vt .vt-grid{grid-template-columns:1fr}.vt{padding:12px}.vt .vt-f{flex-wrap:wrap}}
+      @media print{.vt .vt-bar,.vt .bt{display:none!important}.vt{padding:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+    </style>
+    ${forPrint?"":`<div class="vt-bar"><button onclick="_vtImprimir('${p.id}')">🖨 Imprimir</button><button class="pri" onclick="_vtCerrar()">✕ Cerrar</button></div>`}
+    <div class="vt-head"><div><div class="mut">ESMA Industrial · ORDEN DE TRABAJO (taller)</div><h1>${escapeHTML(p.name||"Proyecto")}</h1></div><div class="mut">Impresa ${escapeHTML(new Date().toLocaleString("es-MX"))}</div></div>
+    <h2>Para quién es</h2>
+    <table class="vt-info">
+      ${row("Cliente",p.client)}${row("WhatsApp",p.phone)}
+      ${row("Folio(s)",qs.map(q=>_apFolio(q)).join(", ")+(auth?" (autorizados)":" (sin autorizar)"))}
+      ${row("Entrega",p.deliveryDate||"Sin fecha")}${row("Dirección de entrega / instalación",p.deliveryAddress)}${row("Tipo de trabajo",p.tipoTrabajo)}
+    </table>
+    ${_vtSinPrecios(p.notes)?`<h2>Contexto general</h2><div>${escapeHTML(_vtSinPrecios(p.notes)).replace(/\n/g,"<br>")}</div>`:""}
+    <h2>Trabajo a realizar ${auth?"":'<span class="warn">aún no autorizado</span>'}</h2>
+    ${cot}
+    ${photos.length?`<h2>Fotos del proyecto</h2><div class="vt-fotos">${photos.map(s=>`<img src="${escapeAttr(s)}" alt="Foto">`).join("")}</div>`:""}
+    <h2>Archivos de producción</h2>
+    ${arch}
+    <p class="mut" style="margin-top:20px">Costos de referencia para el taller. No incluye utilidad ni precio de venta.</p>
+  </div>`;
+}
+function _vtAbrir(pid){
+  const p=db.projects.find(x=>x.id===pid); if(!p) return;
+  let ov=document.getElementById("vtOverlay");
+  if(!ov){ ov=document.createElement("div"); ov.id="vtOverlay"; ov.style.cssText="position:fixed;inset:0;z-index:9998;background:#fff;overflow:auto;-webkit-overflow-scrolling:touch;"; document.body.appendChild(ov); }
+  ov.setAttribute("data-pid",pid); ov.innerHTML=_vtHTML(p,false);
+  if(_apCache[pid]===undefined) _apLoad(pid).then(()=>{ const o=document.getElementById("vtOverlay"); if(o && o.getAttribute("data-pid")===pid) o.innerHTML=_vtHTML(p,false); });
+}
+function _vtCerrar(){ const ov=document.getElementById("vtOverlay"); if(ov) ov.remove(); }
+function _vtImprimir(pid){
+  const p=db.projects.find(x=>x.id===pid); if(!p) return;
+  const w=window.open("","_blank"); if(!w){ window.print(); return; }
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Orden de trabajo · ${escapeHTML(p.name||"")}</title></head><body style="margin:0">${_vtHTML(p,true)}<script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`);
+  w.document.close();
+}
+
 function renderProjectDetail(){
   const p=db.projects.find(x=>x.id===currentProjectId);
   if(!p){ showPage("projects"); return; }
@@ -6213,12 +6465,15 @@ function renderDetailFull(p, content){
       <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--bg3);">
         <span class="card-sec">Cotizaciones (${quotes.length})</span>
         <div style="display:flex;gap:6px;">
+          <button class="btn small" onclick="_vtAbrir('${p.id}')" title="Orden de trabajo para el taller (sin precios de venta)">👷 Vista para taller</button>
           <button class="btn small" id="btnPDFAll"><i class="ti ti-printer"></i> PDF</button>
           <button class="btn primary small" id="btnAddQuote"><i class="ti ti-plus"></i> Nueva cotización</button>
         </div>
       </div>
       ${quotes.length ? quotes.map(quoteCard).join("") : `<div style="padding:26px 16px;text-align:center;color:var(--muted);font-size:13px;">Sin cotizaciones. Crea la primera con <b>Nueva cotización</b> y usa una plantilla.</div>`}
     </div>
+
+    ${_apCardHTML(p)}
 
     ${_renderCardHTML(p)}
 
