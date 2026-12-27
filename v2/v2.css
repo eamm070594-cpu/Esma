@@ -65,3 +65,13 @@ body.v2-on #screen{padding-top:0;}
 .v2-prog i{display:block;height:100%;width:40%;background:#0f766e;border-radius:99px;animation:v2prog 1s ease-in-out infinite;}
 @keyframes v2prog{0%{transform:translateX(-100%)}100%{transform:translateX(280%)}}
 .v2-pieza-nueva{outline:2px solid #0f766e;outline-offset:2px;border-radius:6px;}
+@media(min-width:768px){
+  body.v2-on #sheetOverlay{align-items:center;padding:56px 16px 16px;}
+  body.v2-on #sheetEl{border-radius:16px;border-bottom:1px solid var(--border);max-height:calc(100vh - 80px);width:min(560px,100%);}
+  body.v2-on .sheet-handle{display:none;}
+}
+@media(max-width:767px){
+  body.v2-on #sheetEl{max-height:calc(100dvh - 56px);}
+}
+.v2-mat-atajos{display:flex;gap:4px;flex-wrap:wrap;padding:6px 8px;border-bottom:1px solid var(--border);}
+.v2-mat-atajos button{font-size:11px;}

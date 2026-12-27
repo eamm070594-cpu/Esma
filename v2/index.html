@@ -1056,7 +1056,7 @@ tbody tr:hover td{background:rgba(13,148,136,.03);}
           <h1>Proyectos</h1>
           <div class="sub" id="projCount">—</div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn primary" onclick="openCotizadorLetrero()">🪧 Nuevo letrero</button><button class="btn" onclick="openProyectoRapido()">🎤 Proyecto rápido (voz o captura)</button><button class="btn" id="btnNewProject"><i class="ti ti-plus"></i> Nuevo proyecto</button></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><button class="btn primary" id="btnNewProject" style="font-size:15px;padding:10px 16px;"><i class="ti ti-plus"></i> Nuevo proyecto</button><button class="btn" onclick="openCotizadorLetrero()">🪧 Nuevo letrero</button><button class="btn" onclick="openProyectoRapido()">🎤 Pegar mensaje</button></div>
       </div>
 
       <div id="projV2"></div>
@@ -3029,7 +3029,7 @@ function openQuoteEditor(q){
         <tr data-id="${r.id}">
           <td class="mpCell" style="min-width:190px;max-width:220px;"></td>
           <td><input data-f="desc" value="${escapeAttr(r.desc||"")}" placeholder="Descripción..."></td>
-          <td><input data-f="qty" type="number" step="0.01" value="${Number(r.qty||0)}"></td>
+          <td><input data-f="qty" type="number" step="1" min="0" value="${Number(r.qty||0)}"></td>
           <td><input data-f="unitPrice" type="number" step="0.01" value="${Number(r.unitPrice||0)}"></td>
           <td style="text-align:right;" class="tdImp"><b>$${money(Number(r.qty||0)*Number(r.unitPrice||0))}</b></td>
           <td style="text-align:right;"><button class="btn small danger" data-act="delProd">X</button></td>
@@ -4558,7 +4558,7 @@ function boot(){
   on($("sortProjects"),"change", ()=>{ sortMode=$("sortProjects").value; renderProjectsList(); });
   on($("btnClearFilters"),"click", ()=>{ $("sortProjects").value="delivery"; sortMode="delivery"; renderProjectsList(); });
 
-  on($("btnNewProject"),"click", createProject);
+  // v2: Nuevo proyecto abre el formulario completo, no el aviso de solo nombre.
   on($("btnNewQuote"),"click", ()=>{ const p=db.projects.find(x=>x.id===selectedProjectId); if(!p) return; openQuoteEditor(createQuote(p.id)); renderProjectsList(); });
 
   on($("btnOpenDrawer"),"click", ()=>openDrawer(drawerMode));
@@ -6490,11 +6490,8 @@ function renderDetailFull(p, content){
               ${LINEAS.map(([k,l])=>`<option value="${k}" ${_lineaDe(p)===k?"selected":""}>${l}</option>`).join("")}
             </select></label>
         </div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Primero quién es y qué se entrega. El pago se llena después.</div>
         <div class="detail-fields-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
-          <div>
-            <div class="field-label" style="margin-top:0;">Nombre del proyecto</div>
-            <div class="field"><input id="pName" value="${escapeAttr(p.name||"")}"></div>
-          </div>
           <div>
             <div class="field-label" style="margin-top:0;">Cliente</div>
             <div class="field"><input id="pClient" value="${escapeAttr(p.client||"")}"></div>
@@ -6504,23 +6501,12 @@ function renderDetailFull(p, content){
             <div class="field"><input id="pPhone" type="tel" placeholder="449 123 4567" value="${escapeAttr(p.phone||"")}"></div>
           </div>
           <div>
-            <div class="field-label" style="margin-top:0;">Fecha de entrega</div>
-            <div class="field"><input id="pDelivery" type="date" value="${escapeAttr(p.deliveryDate||"")}"></div>
+            <div class="field-label" style="margin-top:0;">Nombre del proyecto</div>
+            <div class="field"><input id="pName" value="${escapeAttr(p.name||"")}"></div>
           </div>
           <div>
-            <div class="field-label" style="margin-top:0;">Estado de pago</div>
-            <div class="field" style="padding:0 10px;">
-              <select id="pPayStatus" style="background:transparent;border:none;color:var(--text);font-family:inherit;font-size:13px;width:100%;padding:9px 0;">
-                <option value="" ${!p.payStatus?"selected":""}>Sin anticipo</option>
-                <option value="anticipo" ${p.payStatus==="anticipo"?"selected":""}>Anticipo recibido</option>
-                <option value="pagado" ${p.payStatus==="pagado"?"selected":""}>Pagado completo</option>
-                <option value="vencido" ${p.payStatus==="vencido"?"selected":""}>Vencido</option>
-              </select>
-            </div>
-          </div>
-          <div id="anticipoRow" style="${(p.payStatus==="anticipo"||p.payStatus==="pagado")?"":"display:none;"}">
-            <div class="field-label" style="margin-top:0;">Monto anticipo ($)</div>
-            <div class="field"><input id="pAnticipo" type="number" step="0.01" min="0" placeholder="0.00" value="${Number(p.anticipo||0)||""}"></div>
+            <div class="field-label" style="margin-top:0;">Fecha de entrega</div>
+            <div class="field"><input id="pDelivery" type="date" value="${escapeAttr(p.deliveryDate||"")}"></div>
           </div>
         </div>
         <div style="margin-top:8px;">
@@ -6538,6 +6524,23 @@ function renderDetailFull(p, content){
               <option value="">Sin definir</option>
               ${[...new Set((db.settings.coverPhotos||[]).map(cp=>cp.name).filter(Boolean))].map(name=>`<option value="${escapeAttr(name)}" ${p.tipoTrabajo===name?'selected':''}>${escapeHTML(name)}</option>`).join("")}
             </select>
+          </div>
+        </div>
+        <div class="detail-fields-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px;">
+          <div>
+            <div class="field-label" style="margin-top:0;">Estado de pago</div>
+            <div class="field" style="padding:0 10px;">
+              <select id="pPayStatus" style="background:transparent;border:none;color:var(--text);font-family:inherit;font-size:13px;width:100%;padding:9px 0;">
+                <option value="" ${!p.payStatus?"selected":""}>Sin anticipo</option>
+                <option value="anticipo" ${p.payStatus==="anticipo"?"selected":""}>Anticipo recibido</option>
+                <option value="pagado" ${p.payStatus==="pagado"?"selected":""}>Pagado completo</option>
+                <option value="vencido" ${p.payStatus==="vencido"?"selected":""}>Vencido</option>
+              </select>
+            </div>
+          </div>
+          <div id="anticipoRow" style="${(p.payStatus==="anticipo"||p.payStatus==="pagado")?"":"display:none;"}">
+            <div class="field-label" style="margin-top:0;">Monto anticipo ($)</div>
+            <div class="field"><input id="pAnticipo" type="number" step="0.01" min="0" placeholder="0.00" value="${Number(p.anticipo||0)||""}"></div>
           </div>
         </div>
         <div style="display:flex;gap:8px;margin-top:10px;">
@@ -6864,6 +6867,7 @@ function openQuoteEditorPage(q){
         <div class="card" style="margin-bottom:10px;padding:0;overflow:hidden;">
           <div class="qe-head"><span><span class="qe-sec">2 · Mano de obra</span><span class="qe-sub" id="stRoutes"></span></span>
             <button class="btn small primary" id="addRoute"><i class="ti ti-plus"></i> Ruta</button></div>
+          <div style="padding:6px 14px 0;font-size:12px;color:var(--muted);">La ruta es el tiempo de máquina o de persona. Se cobra por hora. Pulsa Ruta, elige cuál y pon las horas.</div>
           <div class="table-wrap" style="border:none;border-radius:0;">
             <table><thead><tr><th>Ruta</th><th>Horas</th><th>$/hora</th><th>Total</th><th></th></tr></thead>
             <tbody id="tbRoutes"></tbody></table>
@@ -6873,6 +6877,7 @@ function openQuoteEditorPage(q){
         <div class="card" style="padding:0;overflow:hidden;">
           <div class="qe-head"><span><span class="qe-sec">3 · Extras (instalación, envío…)</span><span class="qe-sub" id="stExtras"></span></span>
             <button class="btn small primary" id="addExtra"><i class="ti ti-plus"></i> Extra</button></div>
+          <div style="padding:6px 14px 0;font-size:12px;color:var(--muted);">El extra es un cobro aparte, como instalación o envío. Se suma directo al precio y el cliente lo ve con ese nombre.</div>
           <div class="table-wrap" style="border:none;border-radius:0;">
             <table><thead><tr><th>Concepto (lo ve el cliente)</th><th>Importe</th><th></th></tr></thead>
             <tbody id="tbExtras"></tbody></table>
@@ -6985,7 +6990,7 @@ function openQuoteEditorPage(q){
     if(!prod.length){
       document.getElementById("tbProd").innerHTML='<tr><td colspan="6" style="color:var(--muted);padding:12px;font-size:13px;">Sin productos.</td></tr>';
     } else {
-      document.getElementById("tbProd").innerHTML=prod.map(r=>`<tr data-id="${r.id}"><td class="mpCell" style="min-width:160px;"></td><td><input data-f="desc" value="${escapeAttr(r.desc||"")}" placeholder="Descripcion..." style="background:transparent;border:none;color:var(--text);font-family:inherit;font-size:13px;width:100%;min-width:100px;"></td><td><input data-f="qty" type="number" step="0.01" value="${Number(r.qty||0)}" style="background:transparent;border:none;color:var(--text);font-family:inherit;width:55px;"></td><td><input data-f="unitPrice" type="number" step="0.01" value="${Number(r.unitPrice||0)}" style="background:transparent;border:none;color:var(--text);font-family:inherit;width:75px;"></td><td class="tdImp" style="font-weight:700;color:var(--accent2);white-space:nowrap;">$${money(Number(r.qty||0)*Number(r.unitPrice||0))}</td><td><button class="btn small danger" data-act="delProd">\u2715</button></td></tr>`).join("");
+      document.getElementById("tbProd").innerHTML=prod.map(r=>`<tr data-id="${r.id}"><td class="mpCell" style="min-width:160px;"></td><td><input data-f="desc" value="${escapeAttr(r.desc||"")}" placeholder="Descripcion..." style="background:transparent;border:none;color:var(--text);font-family:inherit;font-size:13px;width:100%;min-width:100px;"></td><td><input data-f="qty" type="number" step="1" min="0" value="${Number(r.qty||0)}" style="background:transparent;border:none;color:var(--text);font-family:inherit;width:55px;"></td><td><input data-f="unitPrice" type="number" step="0.01" value="${Number(r.unitPrice||0)}" style="background:transparent;border:none;color:var(--text);font-family:inherit;width:75px;"></td><td class="tdImp" style="font-weight:700;color:var(--accent2);white-space:nowrap;">$${money(Number(r.qty||0)*Number(r.unitPrice||0))}</td><td><button class="btn small danger" data-act="delProd">\u2715</button></td></tr>`).join("");
       document.querySelectorAll("#tbProd tr[data-id]").forEach(tr=>{
         const r=prod.find(x=>x.id===tr.dataset.id); if(!r) return;
         const cell=tr.querySelector(".mpCell"); if(!cell) return;
@@ -7915,26 +7920,26 @@ function bootNew(){
   document.getElementById("btnNewQuoteDetail").addEventListener("click",()=>{ const p=db.projects.find(x=>x.id===currentProjectId); if(!p) return; openQuoteEditorPage(createQuote(p.id)); renderProjectsPage(); });
   document.getElementById("btnNewProject").addEventListener("click",()=>{
     openSheet("Nuevo proyecto",`
-      <div class="field-label">Nombre del proyecto</div><div class="field"><input id="np_name" placeholder="Ej: Showroom Leon"></div>
-      <div class="field-label">Cliente</div><div class="field"><input id="np_client" placeholder="Nombre del cliente"></div>
-      <div class="field-label">Fecha de entrega</div><div class="field"><input id="np_delivery" type="date" value="${todayISO()}"></div>
+      <div class="field-label">Cliente <span style="font-weight:500;color:var(--muted);">· obligatorio</span></div><div class="field"><input id="np_client" placeholder="Nombre del cliente"></div>
+      <div style="font-size:11px;color:var(--muted);margin:-2px 0 8px;">Quién pide el trabajo.</div>
+      <div class="field-label">Nombre del proyecto <span style="font-weight:500;color:var(--muted);">· obligatorio</span></div><div class="field"><input id="np_name" placeholder="Ej: Termos logo café"></div>
+      <div style="font-size:11px;color:var(--muted);margin:-2px 0 8px;">Qué se va a hacer, en pocas palabras.</div>
+      <div class="field-label">WhatsApp del cliente</div><div class="field"><input id="np_phone" type="tel" placeholder="449 123 4567"></div>
+      <div style="font-size:11px;color:var(--muted);margin:-2px 0 8px;">Para mandar la cotización. Se puede llenar después.</div>
+      <div class="field-label">Fecha de entrega</div><div class="field"><input id="np_delivery" type="date"></div>
+      <div style="font-size:11px;color:var(--muted);margin:-2px 0 8px;">Déjala vacía si todavía no hay fecha.</div>
+      <div class="field-label">Qué pidió</div><div class="field"><textarea id="np_notes" rows="2" placeholder="Medidas, cantidad, colores…" style="resize:vertical;"></textarea></div>
+      <div style="font-size:11px;color:var(--muted);margin-top:8px;">Pago, anticipo y fotos se llenan después, en la ficha del proyecto.</div>
     `,[
       {label:"Cancelar",cls:"btn",action:closeSheet},
-      {label:"Crear",cls:"btn primary",action:()=>{ const name=document.getElementById("np_name").value.trim(); if(!name){ alert("Escribe el nombre"); return; } const p={id:uid(),name,client:document.getElementById("np_client").value.trim(),createdAt:todayISO(),deliveryDate:document.getElementById("np_delivery").value||"",notes:"",stage:'cotizacion',stageUpdatedAt:todayISO()}; db.projects.unshift(p); saveProject(p); save(); closeSheet(); renderProjectsPage(); openProjectDetail(p.id,"overview"); }}
+      {label:"Crear proyecto",cls:"btn primary",action:()=>{ const name=document.getElementById("np_name").value.trim(); const client=document.getElementById("np_client").value.trim(); if(!client){ alert("Escribe el cliente"); return; } if(!name){ alert("Escribe el nombre del proyecto"); return; } const p={id:uid(),name,client,phone:(document.getElementById("np_phone").value||"").trim(),createdAt:todayISO(),deliveryDate:document.getElementById("np_delivery").value||"",notes:(document.getElementById("np_notes").value||"").trim(),stage:'cotizacion',stageUpdatedAt:todayISO()}; db.projects.unshift(p); saveProject(p); save(); closeSheet(); renderProjectsPage(); openProjectDetail(p.id,"overview"); }}
     ]);
   });
   const _btnNewProjectDash = document.getElementById("btnNewProjectDash");
   const _btnGeneralReport = document.getElementById("btnGeneralReport");
   if(_btnGeneralReport) _btnGeneralReport.addEventListener("click", printGeneralReport);
   if(_btnNewProjectDash) _btnNewProjectDash.addEventListener("click",()=>{
-    openSheet("Nuevo proyecto",`
-      <div class="field-label">Nombre del proyecto</div><div class="field"><input id="npd_name" placeholder="Ej: Showroom Leon"></div>
-      <div class="field-label">Cliente</div><div class="field"><input id="npd_client" placeholder="Nombre del cliente"></div>
-      <div class="field-label">Fecha de entrega</div><div class="field"><input id="npd_delivery" type="date" value="${todayISO()}"></div>
-    `,[
-      {label:"Cancelar",cls:"btn",action:closeSheet},
-      {label:"Crear",cls:"btn primary",action:()=>{ const name=document.getElementById("npd_name").value.trim(); if(!name){ alert("Escribe el nombre"); return; } const p={id:uid(),name,client:document.getElementById("npd_client").value.trim(),createdAt:todayISO(),deliveryDate:document.getElementById("npd_delivery").value||"",notes:"",stage:'cotizacion',stageUpdatedAt:todayISO()}; db.projects.unshift(p); saveProject(p); save(); closeSheet(); renderDashboardPage(); openProjectDetail(p.id,"overview"); }}
-    ]);
+    document.getElementById("btnNewProject").click();
   });
 
   // Home buttons
@@ -12391,6 +12396,7 @@ function sTileFullActive(id){
 <script src="dxf.js"></script>
 <script src="cutout.js"></script>
 <script src="nest-ui.js"></script>
-<script src="v2-ui.js"></script>
+    <script src="plantillas.js"></script>
+    <script src="v2-ui.js"></script>
 </body>
 </html>

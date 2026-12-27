@@ -653,6 +653,152 @@
     }
     try { if (typeof currentPage !== "undefined" && currentPage === "hoy" && typeof renderHoyPage === "function") renderHoyPage(); } catch (e) {}
     try { if (typeof currentPage !== "undefined" && currentPage === "tablero") renderMundo(); } catch (e) {}
+    engancharCotizacion();
+  }
+
+  function recientes() {
+    try { return JSON.parse(localStorage.getItem("esma_v2_mat_recientes") || "[]"); } catch (e) { return []; }
+  }
+  function favoritos() {
+    try { return JSON.parse(localStorage.getItem("esma_v2_mat_fav") || "[]"); } catch (e) { return []; }
+  }
+  function recordarMaterial(desc) {
+    if (!desc) return;
+    const next = [desc].concat(recientes().filter((x) => x !== desc)).slice(0, 8);
+    localStorage.setItem("esma_v2_mat_recientes", JSON.stringify(next));
+  }
+  function grupoMaterial(m) {
+    return (m.cat || m.uom || "Otros").trim() || "Otros";
+  }
+
+  function ajustarCantidades() {
+    document.querySelectorAll("#tbProd tr[data-id]").forEach((tr) => {
+      const qty = tr.querySelector('input[data-f="qty"]');
+      const pick = tr.querySelector(".matPickerInput");
+      if (!qty) return;
+      const mat = pick && typeof materialByDesc === "function" ? materialByDesc(pick.value) : null;
+      const paso = window.EsmaPlantillas ? EsmaPlantillas.pasoCantidad(mat && mat.uom) : "1";
+      qty.step = paso;
+      qty.title = paso === "1" ? "Piezas: sube de 1 en 1" : "Este material admite decimales";
+    });
+  }
+
+  function mejorarPicker(picker) {
+    if (!picker || picker.dataset.v2) return;
+    picker.dataset.v2 = "1";
+    const input = picker.querySelector(".matPickerInput");
+    const drop = picker.querySelector(".matPickerDropdown");
+    if (!input || !drop) return;
+    input.addEventListener("change", () => recordarMaterial(input.value));
+    const obs = new MutationObserver(() => {
+      if (!drop.classList.contains("open") && drop.parentElement !== document.body) return;
+      if (drop.querySelector(".v2-mat-atajos")) return;
+      const bar = document.createElement("div");
+      bar.className = "v2-mat-atajos";
+      const fav = favoritos();
+      const rec = recientes();
+      const add = (label, desc) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn small";
+        b.textContent = label;
+        b.onmousedown = (e) => {
+          e.preventDefault();
+          const opt = Array.from(drop.querySelectorAll(".matPickerOption")).find((o) => o.dataset.val === desc);
+          if (opt) opt.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+          else { input.value = desc; recordarMaterial(desc); }
+        };
+        bar.appendChild(b);
+      };
+      rec.slice(0, 4).forEach((d) => add("Reciente: " + d, d));
+      fav.slice(0, 4).forEach((d) => add("★ " + d, d));
+      const star = document.createElement("button");
+      star.type = "button";
+      star.className = "btn small";
+      star.textContent = "Marcar favorito";
+      star.onmousedown = (e) => {
+        e.preventDefault();
+        const d = input.value.trim();
+        if (!d) return;
+        const next = [d].concat(favoritos().filter((x) => x !== d)).slice(0, 12);
+        localStorage.setItem("esma_v2_mat_fav", JSON.stringify(next));
+      };
+      bar.appendChild(star);
+      const search = drop.querySelector(".matPickerSearch");
+      if (search) drop.insertBefore(bar, search.nextSibling);
+      else drop.insertBefore(bar, drop.firstChild);
+      drop.querySelectorAll(".matPickerOption").forEach((opt) => {
+        opt.addEventListener("mousedown", () => recordarMaterial(opt.dataset.val));
+      });
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+  }
+
+  function plantillasV2() {
+    if (!window.EsmaPlantillas || typeof db === "undefined" || !db) return [];
+    return EsmaPlantillas.armarPlantillas(db.quotes || []);
+  }
+
+  function aplicarPlantilla(q, tpl) {
+    q.products = (tpl.products || []).map((r) => ({ id: uid(), matPick: r.matPick || "", desc: r.desc || "", qty: Number(r.qty || 1), unitPrice: Number(r.unitPrice || 0) }));
+    q.routes = (tpl.routes || []).map((r) => ({ id: uid(), routeName: r.routeName || "", hours: Number(r.hours || 0), rate: Number(r.rate || 0) }));
+    q.extras = (tpl.extras || []).map((r) => ({ id: uid(), label: r.label || "", amount: Number(r.amount || 0) }));
+    if (tpl.marginPct != null) q.marginPct = tpl.marginPct;
+    q.name = tpl.name;
+    if (typeof saveQuote === "function") saveQuote(q);
+  }
+
+  function abrirPlantillas(q) {
+    const tpls = plantillasV2();
+    const guardadas = (db.settings && db.settings.quoteTemplates) || [];
+    if (!tpls.length && !guardadas.length) {
+      alert((db.quotes || []).length ? "Todavía no hay un producto repetido en al menos 2 cotizaciones." : "Inicia sesión para armar plantillas con las cotizaciones reales.");
+      return;
+    }
+    const lineas = tpls.map((t, i) => `${i + 1}. ${t.name} · ${t.fuentes.length} cotizaciones`).concat(guardadas.map((t, i) => `${tpls.length + i + 1}. ${t.name} (guardada)`));
+    const n = Number(prompt("Elige plantilla:\n" + lineas.join("\n"), "1"));
+    if (!n) return;
+    const tpl = n <= tpls.length ? tpls[n - 1] : guardadas[n - tpls.length - 1];
+    if (!tpl) return;
+    if (!confirm("¿Cargar \"" + tpl.name + "\"? Luego solo ajustas cantidad, cliente y personalización.")) return;
+    aplicarPlantilla(q, tpl);
+    if (typeof openQuoteEditorPage === "function") openQuoteEditorPage(q);
+  }
+
+  function engancharCotizacion() {
+    if (typeof openQuoteEditorPage === "function" && !openQuoteEditorPage._v2uso) {
+      const orig = openQuoteEditorPage;
+      window.openQuoteEditorPage = function (q) {
+        orig.apply(this, arguments);
+        setTimeout(() => {
+          document.querySelectorAll(".matPicker").forEach(mejorarPicker);
+          ajustarCantidades();
+          const tools = document.querySelector(".qe-menu-list");
+          if (tools && !document.getElementById("btnPlantillaV2")) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "qe-mi";
+            b.id = "btnPlantillaV2";
+            const tpls = plantillasV2();
+            b.innerHTML = `<b>Plantillas de lo que ya se cotizó</b><span>${tpls.length ? tpls.map((t) => t.name).join(" · ") : "Se arman al iniciar sesión, con precios de cotizaciones reales"}</span>`;
+            b.onclick = () => abrirPlantillas(q);
+            tools.appendChild(b);
+          }
+        }, 30);
+      };
+      window.openQuoteEditorPage._v2uso = true;
+    }
+    if (typeof createMatPicker === "function" && !createMatPicker._v2) {
+      const orig = createMatPicker;
+      window.createMatPicker = function () {
+        const picker = orig.apply(this, arguments);
+        setTimeout(() => { mejorarPicker(picker); ajustarCantidades(); }, 0);
+        const input = picker.querySelector(".matPickerInput");
+        if (input) input.addEventListener("change", () => setTimeout(ajustarCantidades, 0));
+        return picker;
+      };
+      window.createMatPicker._v2 = true;
+    }
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(hook, 0));
