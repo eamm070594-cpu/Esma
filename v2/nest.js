@@ -21,6 +21,9 @@
           h: Number(p.h) || 0,
           label: p.label || `${p.w}×${p.h}`,
           color: i,
+          areaCm2: p.areaCm2 != null ? Number(p.areaCm2) : (Number(p.w) || 0) * (Number(p.h) || 0),
+          forma: p.forma || null,
+          pts: p.pts || null,
         });
       }
     });
@@ -157,9 +160,78 @@
         if (!placeOnSheet(s, it, W, H, sep, girar)) imposibles.push(it);
       }
     });
-    const areaPiezas = ok.reduce((a, it) => a + it.w * it.h, 0);
+    const areaPiezas = hojas.reduce((a, s) => a + s.piezas.reduce((b, p) => b + (p.areaCm2 != null ? p.areaCm2 : p.w * p.h), 0), 0);
     hojas.forEach((s) => { delete s.free; });
-    return { hojas, imposibles, areaPiezas, totalPiezas: ok.length - imposibles.filter((x) => ok.includes(x)).length };
+    return { hojas, imposibles, areaPiezas, totalPiezas: hojas.reduce((a, s) => a + s.piezas.length, 0) };
+  }
+
+  /** Un sobrante se puede reutilizar si cabe un cuadrado de este lado (cm). */
+  const UMBRAL_REUSO_CM = 10;
+
+  function cabeCuadrado(empty, cols, rows, x0, y0, x1, y1, lado) {
+    const L = Math.max(1, Math.round(lado));
+    for (let y = y0; y <= y1 - L; y++) {
+      for (let x = x0; x <= x1 - L; x++) {
+        let ok = true;
+        for (let dy = 0; dy < L && ok; dy++) {
+          for (let dx = 0; dx < L; dx++) {
+            if (!empty[(y + dy) * cols + (x + dx)]) { ok = false; break; }
+          }
+        }
+        if (ok) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Área que se cobra en una hoja:
+   * piezas + sobrantes que ya no se pueden reutilizar.
+   * No se cobra la franja completa si al lado queda material usable.
+   */
+  function areaCobradaHoja(sheet, W, H, umbral) {
+    const cols = Math.max(1, Math.ceil(W));
+    const rows = Math.max(1, Math.ceil(H));
+    const occ = new Uint8Array(cols * rows);
+    (sheet.piezas || []).forEach((p) => {
+      const x0 = Math.max(0, Math.floor(p.x));
+      const y0 = Math.max(0, Math.floor(p.y));
+      const x1 = Math.min(cols, Math.ceil(p.x + p.w));
+      const y1 = Math.min(rows, Math.ceil(p.y + p.h));
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) occ[y * cols + x] = 1;
+    });
+    const empty = new Uint8Array(cols * rows);
+    for (let i = 0; i < occ.length; i++) empty[i] = occ[i] ? 0 : 1;
+    const seen = new Uint8Array(cols * rows);
+    let cobrada = 0;
+    let reuso = 0;
+    const areaPiezas = (sheet.piezas || []).reduce((a, p) => a + (p.areaCm2 != null ? Number(p.areaCm2) : p.w * p.h), 0);
+    cobrada += areaPiezas;
+    for (let i = 0; i < empty.length; i++) {
+      if (!empty[i] || seen[i]) continue;
+      const stack = [i];
+      seen[i] = 1;
+      let n = 0, minX = cols, minY = rows, maxX = 0, maxY = 0;
+      while (stack.length) {
+        const k = stack.pop();
+        n++;
+        const x = k % cols, y = (k / cols) | 0;
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        const neigh = [k - 1, k + 1, k - cols, k + cols];
+        for (const j of neigh) {
+          if (j < 0 || j >= empty.length || seen[j] || !empty[j]) continue;
+          if ((j === k - 1 && x === 0) || (j === k + 1 && x === cols - 1)) continue;
+          seen[j] = 1; stack.push(j);
+        }
+      }
+      const reusable = cabeCuadrado(empty, cols, rows, minX, minY, maxX, maxY, umbral || UMBRAL_REUSO_CM);
+      if (reusable) reuso += n;
+      else cobrada += n;
+    }
+    // El raster marca la caja de la pieza; si la pieza es silueta, el hueco interior de la caja
+    // ya quedó como vacío. El área de pieza usa el área real, no la caja.
+    return { cobrada, reuso, areaPiezas, areaHoja: W * H };
   }
 
   function ceil2(n) {
@@ -183,30 +255,39 @@
 
   /**
    * Cobro nuevo: una sola regla.
-   * Se cobra la franja acomodada. Si el material tiene mermaPct en catálogo,
-   * se aplica ESA merma una sola vez. La separación de corte solo acomoda;
-   * no se suma otra vez al área.
+   * Se cobra el área de las piezas más el sobrante que ya no se puede reutilizar.
+   * No se cobra la franja completa (todo el ancho de la hoja) si al lado queda material usable.
+   * Si el material tiene mermaPct en catálogo, se aplica ESA merma una sola vez.
    */
   function cobroNuevo(result, W, H, mermaPct) {
     const areaHoja = W * H;
     const n = result.hojas.length;
-    const ult = n ? result.hojas[n - 1] : null;
-    const franja = n ? (n - 1) + (ult.usedY / H) : 0;
     const mermaFalta = mermaPct == null || mermaPct === "" || Number.isNaN(Number(mermaPct));
     const m = mermaFalta ? 0 : Number(mermaPct);
-    const cobrar = n ? ceil2(franja * (1 + m / 100)) : 0;
-    const areaNeta = result.areaPiezas;
-    const aprov = n ? Math.round(areaNeta / (n * areaHoja) * 100) : 0;
+    let cobrada = 0, reuso = 0, areaPiezas = 0;
+    (result.hojas || []).forEach((s) => {
+      const a = areaCobradaHoja(s, W, H, UMBRAL_REUSO_CM);
+      cobrada += a.cobrada;
+      reuso += a.reuso;
+      areaPiezas += a.areaPiezas;
+    });
+    const fraccion = areaHoja > 0 ? cobrada / areaHoja : 0;
+    const cobrar = n ? ceil2(fraccion * (1 + m / 100)) : 0;
+    const aprov = n ? Math.round(areaPiezas / (n * areaHoja) * 100) : 0;
+    const ult = n ? result.hojas[n - 1] : null;
+    const franja = n ? (n - 1) + ((ult.usedY || 0) / H) : 0;
     return {
       franja: ceil2(franja),
       completas: n,
       cobrar,
       aprov,
+      areaCobrada: Math.round(cobrada),
+      areaReuso: Math.round(reuso),
       mermaFalta,
       mermaPct: mermaFalta ? null : m,
       explicacion: mermaFalta
-        ? `Se cobra la franja acomodada (${ceil2(franja)} hoja). Merma del material: falta dato en Catálogo; no se inventa un %.`
-        : `Se cobra la franja acomodada (${ceil2(franja)} hoja) + merma ${m}% del catálogo, una sola vez. La separación de corte solo sirve para acomodar.`,
+        ? `Se cobra el área de las piezas más el sobrante que ya no se puede reutilizar (${cobrar} hoja). No se cobra la franja completa. Merma del material: falta dato en Catálogo; no se inventa un %.`
+        : `Se cobra el área de las piezas más el sobrante no reutilizable, + merma ${m}% del catálogo una sola vez. Un sobrante se reutiliza si cabe un cuadro de ${UMBRAL_REUSO_CM} cm.`,
     };
   }
 
@@ -229,6 +310,7 @@
         aprov: cn.aprov,
         cobrar: cn.cobrar,
         franja: cn.franja,
+        areaCobrada: cn.areaCobrada,
         areaNeta: Math.round(nuevo.areaPiezas),
       },
     };
@@ -241,5 +323,7 @@
     cobroNuevo,
     resumenCaso,
     expandPieces,
+    areaCobradaHoja,
+    UMBRAL_REUSO_CM,
   };
 });

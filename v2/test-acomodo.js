@@ -4,6 +4,9 @@
  * Uso: node v2/test-acomodo.js
  */
 const nest = require("./nest.js");
+const dxf = require("./dxf.js");
+const fs = require("fs");
+const path = require("path");
 
 const HOJA = { W: 122, H: 244, sep: 0.5, mermaVieja: 10 };
 
@@ -100,6 +103,38 @@ const nuevoDemo = nest.cobroNuevo(
 );
 console.log("Merma doble (caso letras 30×30):");
 console.log("  Viejo cobra", mermaDemo.cobrar, "hoja (área con sep + 10%).");
-console.log("  Nuevo cobra", nuevoDemo.cobrar, "hoja (franja acomodada; merma de catálogo: falta dato).");
+console.log("  Nuevo cobra", nuevoDemo.cobrar, "hoja (área + sobrante no reutilizable; merma de catálogo: falta dato).");
 console.log("");
-console.log(process.exitCode ? "Hubo fallos." : "Todas las comprobaciones de geometría pasaron.");
+
+// Bug de costo: 200×40 no debe cobrar la franja completa (0.83).
+const tira = nest.acomodarMaxRects([{ label: "tira", w: 200, h: 40, qty: 1 }], HOJA.W, HOJA.H, HOJA.sep, true);
+const cobroTira = nest.cobroNuevo(tira, HOJA.W, HOJA.H, null);
+const areaHoja = HOJA.W * HOJA.H;
+const esperadoTira = Math.ceil((200 * 40) / areaHoja * 100 - 1e-9) / 100;
+console.log("Costo pieza 200×40:");
+console.log("  Antes (franja) 0.83 hoja. Ahora cobra", cobroTira.cobrar, "· franja geométrica", cobroTira.franja, "· área pieza", 200 * 40, "cm²");
+assert(tira.hojas.length === 1, "la tira 200×40 debe caber en 1 hoja girada");
+assert(cobroTira.cobrar < 0.4, "200×40 no debe cobrar la franja completa");
+assert(Math.abs(cobroTira.cobrar - esperadoTira) <= 0.02, "200×40 debe cobrar cerca del área de la pieza (" + esperadoTira + "), no 0.83");
+assert(cobroTira.franja >= 0.8, "la franja geométrica sigue cerca de 0.83; el cobro ya no la usa");
+
+const lado = nest.acomodarMaxRects([{ label: "lado", w: 40, h: 30, qty: 1 }], HOJA.W, HOJA.H, HOJA.sep, true);
+const cobroLado = nest.cobroNuevo(lado, HOJA.W, HOJA.H, null);
+console.log("Costo pieza 40×30 (deja sobrante reusable al lado): cobra", cobroLado.cobrar);
+assert(cobroLado.cobrar < 0.2, "40×30 no debe cobrar toda la franja de alto");
+
+const lleno = nest.acomodarMaxRects([{ label: "lleno", w: 120, h: 40, qty: 1 }], HOJA.W, HOJA.H, 0.5, true);
+const cobroLleno = nest.cobroNuevo(lleno, HOJA.W, HOJA.H, null);
+console.log("Costo pieza casi de todo el ancho 120×40: cobra", cobroLleno.cobrar, "(el sobrante lateral es menor a 10 cm y sí se cobra)");
+assert(cobroLleno.cobrar > cobroLado.cobrar, "si el sobrante lateral no se puede reutilizar, se cobra más que una pieza angosta");
+
+const dxfTxt = fs.readFileSync(path.join(__dirname, "ejemplos", "pieza-prueba.dxf"), "utf8");
+const dxfPiezas = dxf.piezasDesdeDXF(dxfTxt, "prueba");
+console.log("DXF de prueba:", dxfPiezas.piezas.map((p) => p.w + "×" + p.h + " cm área " + p.areaCm2).join(" · "), "unidad", dxfPiezas.unidad);
+assert(dxfPiezas.unidad === "mm", "INSUNITS 4 debe leerse como mm");
+assert(dxfPiezas.piezas.length === 2, "el DXF de prueba debe dar 2 piezas");
+assert(Math.abs(dxfPiezas.piezas[0].w - 20) < 0.2 && Math.abs(dxfPiezas.piezas[0].h - 8) < 0.2, "rectángulo 200×80 mm = 20×8 cm");
+assert(dxfPiezas.piezas[1].w > 4.5 && dxfPiezas.piezas[1].w < 5.5, "círculo radio 25 mm ≈ 5 cm de caja");
+
+console.log("");
+console.log(process.exitCode ? "Hubo fallos." : "Todas las comprobaciones de geometría, costo y DXF pasaron.");

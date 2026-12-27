@@ -1,0 +1,7 @@
+MediaPipe Tasks Vision (@mediapipe/tasks-vision) and the MagicTouch model
+are provided by Google under the Apache License 2.0.
+
+https://github.com/google-ai-edge/mediapipe
+https://developers.google.com/edge/mediapipe/solutions/vision/interactive_segmenter
+
+These files are served as static assets inside /v2 and load only when a photo is uploaded.

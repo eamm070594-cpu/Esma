@@ -634,7 +634,7 @@
         return EsmaNest.acomodarMaxRects(pieces, W, H, sep, girar);
       };
     }
-    if (typeof openNestSim === "function") window.openNestSim = openNestSimV2;
+    if (typeof openNestSim === "function") window.openNestSim = window.openNestSimV2 || openNestSimV2;
     if (typeof _renderSecMateriales === "function" && !_renderSecMateriales._v2) {
       const orig = _renderSecMateriales;
       window._renderSecMateriales = function () {

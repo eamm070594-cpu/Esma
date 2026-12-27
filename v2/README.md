@@ -19,3 +19,8 @@ La v2 lee Firebase. No escribe: verás el aviso «Modo prueba: no se guardan cam
 ```bash
 node v2/test-acomodo.js
 ```
+
+En la app: Herramientas → Calcular hoja.
+- Una pieza de 200×40 cm debe cobrar cerca de 0.27 hoja, no 0.83.
+- Importar DXF, foto (clic sobre la pieza) o dibujar a mano.
+- Acomodar solo muestra hojas, aprovechamiento y costo.
