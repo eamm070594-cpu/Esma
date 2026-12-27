@@ -57,3 +57,11 @@ body.v2-on #screen{padding-top:0;}
 
 #v2Quick .kpi-box{margin-bottom:8px;}
 .v2-falta{color:var(--amber);font-weight:800;}
+.v2-pasos{display:flex;gap:4px;margin:6px 0 8px;}
+.v2-pasos span{flex:1;text-align:center;font-size:10px;font-weight:800;padding:5px 2px;border-radius:8px;background:var(--bg3);color:var(--muted);line-height:1.2;}
+.v2-pasos span.on{background:#0f766e;color:#fff;}
+.v2-pasos span.ok{background:#ccfbf1;color:#115e59;}
+.v2-prog{height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin-top:6px;}
+.v2-prog i{display:block;height:100%;width:40%;background:#0f766e;border-radius:99px;animation:v2prog 1s ease-in-out infinite;}
+@keyframes v2prog{0%{transform:translateX(-100%)}100%{transform:translateX(280%)}}
+.v2-pieza-nueva{outline:2px solid #0f766e;outline-offset:2px;border-radius:6px;}

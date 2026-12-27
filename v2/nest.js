@@ -374,17 +374,24 @@
       if (!a.hojaCompleta) hojaCompleta = false;
       (a.restos || []).forEach((r) => restos.push(r));
     });
-    const fraccion = areaHoja > 0 ? cobrada / areaHoja : 0;
+    let areaCaja = 0;
+    (result.hojas || []).forEach((s) => {
+      (s.piezas || []).forEach((p) => { areaCaja += (Number(p.w) || 0) * (Number(p.h) || 0); });
+    });
+    // La caja ya está ocupada en la hoja. Si el raster quedó corto, el cobro no baja de las cajas.
+    const cobradaFinal = Math.max(cobrada, areaCaja);
+    const fraccion = areaHoja > 0 ? cobradaFinal / areaHoja : 0;
     const cobrar = n ? ceil2(fraccion * (1 + m / 100)) : 0;
     const aprov = n ? Math.round(areaPiezas / (n * areaHoja) * 100) : 0;
+    const aprovCobrar = n ? Math.round(areaCaja / (n * areaHoja) * 100) : 0;
     const ult = n ? result.hojas[n - 1] : null;
     const franja = n ? (n - 1) + ((ult.usedY || 0) / H) : 0;
     const restoTxt = restos.length ? restos.map((r) => r.w + "×" + r.h + " cm").join(", ") : "";
     let explicacion;
     if (hojaCompleta) {
-      explicacion = `Aprovechamiento real ${aprov}%. El sobrante no se puede reutilizar (no queda un rectángulo de ${UMBRAL_REUSO_CM} cm). Se cobra la hoja completa.`;
+      explicacion = `Aprovechamiento real ${aprov}% (área de las siluetas). Aprovechamiento a cobrar ${aprovCobrar}% (cada figura cuenta como su caja). El sobrante no se puede reutilizar (no queda un rectángulo de ${UMBRAL_REUSO_CM} cm). Se cobra la hoja completa.`;
     } else {
-      explicacion = `Aprovechamiento real ${aprov}%. Sobrante reutilizable: ${restoTxt}. Se cobra la hoja menos ese sobrante (${cobrar} hoja), incluidos los pedazos que ya no sirven.`;
+      explicacion = `Aprovechamiento real ${aprov}% (área de las siluetas). Aprovechamiento a cobrar ${aprovCobrar}% (cada figura cuenta como su caja; lo que sobra alrededor del contorno no se reutiliza). Sobrante reutilizable: ${restoTxt}. Se cobra la hoja menos ese sobrante (${cobrar} hoja), incluidos los pedazos que ya no sirven.`;
     }
     if (m) explicacion += ` Merma ${m}% aplicada una sola vez.`;
     return {
@@ -392,8 +399,10 @@
       completas: n,
       cobrar,
       aprov,
+      aprovCobrar,
       areaPiezas: Math.round(areaPiezas),
-      areaCobrada: Math.round(cobrada),
+      areaCaja: Math.round(areaCaja),
+      areaCobrada: Math.round(cobradaFinal),
       areaReuso: Math.round(reuso),
       hojaCompleta,
       restos,

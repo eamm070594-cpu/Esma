@@ -6,6 +6,17 @@
 
   function esc(s) { return typeof escapeHTML === "function" ? escapeHTML(s) : String(s ?? ""); }
   function moneyN(n) { return typeof money === "function" ? money(n) : String(n); }
+  function fmtCm(n) {
+    const x = Math.round(Number(n) * 10) / 10;
+    return Number.isFinite(x) ? String(x) : "falta dato";
+  }
+  function textoPaso(st) {
+    if (st.procesando) return st.fotoMsg || "Procesando silueta…";
+    if (st.fotoPaso === 2) return "Paso 2: da un clic sobre la pieza.";
+    if (st.fotoPaso === 3) return "Paso 3: revisa la silueta y escribe el ancho real.";
+    if (st.fotoPaso === 4) return "Paso 4: la pieza ya está en la hoja. Quedó marcada.";
+    return "Paso 1: sube la foto del cliente.";
+  }
 
   function ptsRotados(pts, w0, rot) {
     if (!pts) return null;
@@ -32,6 +43,12 @@
       dxfInfo: "",
       foto: null,
       fotoMsg: "",
+      fotoPaso: 1,
+      procesando: false,
+      recorte: null,
+      anchoFoto: 40,
+      cantFoto: 1,
+      piezaNueva: -1,
       hover: -1,
       zoom: 1,
       panX: 0,
@@ -117,13 +134,14 @@
             <div class="field-label" style="margin-top:10px;">Piezas</div>
             <table style="width:100%;font-size:12px;border-collapse:collapse;">
               <tr style="color:var(--muted);"><th align="left">Nombre</th><th>Ancho</th><th>Alto</th><th>Cant.</th><th></th></tr>
-              ${st.piezas.map((p, i) => `<tr>
+              ${st.piezas.map((p, i) => `<tr id="_nsPieza${i}" class="${st.piezaNueva === i ? "v2-pieza-nueva" : ""}" data-npick="${i}">
                 <td><input data-np="${i}" data-f="label" value="${escapeAttr(p.label || "")}" style="width:100%;"></td>
                 <td><input data-np="${i}" data-f="w" type="number" value="${p.w}" style="width:54px;"></td>
                 <td><input data-np="${i}" data-f="h" type="number" value="${p.h}" style="width:54px;"></td>
                 <td><input data-np="${i}" data-f="qty" type="number" value="${p.qty}" style="width:42px;"></td>
                 <td><button class="btn small danger" data-npdel="${i}">✕</button></td></tr>
-                <tr><td colspan="5" style="font-size:11px;color:var(--muted);">${esc(p.medida || ((p.forma || "rect") + " · " + p.w + "×" + p.h + " cm · área " + Math.round(p.areaCm2 || p.w * p.h) + " cm²"))}</td></tr>`).join("") || `<tr><td colspan="5" style="color:var(--muted);">Sin piezas. Agrega un rectángulo, un DXF o una foto.</td></tr>`}
+                <tr class="${st.piezaNueva === i ? "v2-pieza-nueva" : ""}"><td colspan="5" style="font-size:12px;font-weight:800;">Caja ${fmtCm(p.w)} × ${fmtCm(p.h)} cm</td></tr>
+                <tr><td colspan="5" style="font-size:11px;color:var(--muted);">${esc(p.medida || ((p.forma || "rect") + " · área " + Math.round(p.areaCm2 || p.w * p.h) + " cm²"))}</td></tr>`).join("") || `<tr><td colspan="5" style="color:var(--muted);">Sin piezas. Agrega un rectángulo, un DXF o una foto.</td></tr>`}
             </table>
             <button class="btn small" id="_nsAdd" style="margin-top:6px;">＋ Rectángulo</button>
             <button class="btn small primary" id="_nsNest" style="margin-top:6px;">Acomodar solo</button>
@@ -136,12 +154,15 @@
             <div style="font-size:11px;color:var(--muted);">${esc(st.dxfInfo || "Si el DXF no trae unidades, se leen milímetros. Revisa las medidas de cada pieza.")}</div>
 
             <div class="field-label" style="margin-top:10px;">Foto del cliente</div>
-            <input type="file" id="_nsFoto" accept="image/*" style="font-size:12px;">
+            <div class="v2-pasos" id="_nsPasos">${[1, 2, 3, 4].map((n) => `<span class="${st.fotoPaso === n ? "on" : st.fotoPaso > n ? "ok" : ""}">${n}<br>${["Subir", "Clic", "Revisar", "Hoja"][n - 1]}</span>`).join("")}</div>
+            <div id="_nsFotoPaso" style="font-size:12px;font-weight:800;margin-bottom:4px;">${esc(textoPaso(st))}</div>
+            <input type="file" id="_nsFoto" accept="image/*" style="font-size:12px;" ${st.procesando ? "disabled" : ""}>
             <div id="_nsFotoBox"></div>
-            <div style="font-size:11px;color:var(--muted);">${esc(st.fotoMsg || "Sube la foto, da clic sobre la pieza y escribe el ancho real.")}</div>
+            <div style="font-size:11px;color:var(--muted);">${esc(st.fotoMsg || "Paso 1: sube la foto de la pieza.")}</div>
 
             <div class="kpi-box" style="padding:10px;margin-top:10px;">
-              <div class="kl">Área de piezas</div><div>${Math.round(c.areaPiezas || 0)} cm² · aprovechamiento real ${c.aprov}%</div>
+              <div class="kl">Área de piezas</div><div>Siluetas ${Math.round(c.areaPiezas || 0)} cm² · real ${c.aprov}%</div>
+              <div>Cajas ${Math.round(c.areaCaja || 0)} cm² · a cobrar ${c.aprovCobrar}%</div>
               <div class="kl" style="margin-top:6px;">Recomendado a cobrar</div>
               <div class="kv" style="font-size:22px;color:var(--accent);">${c.cobrar} hoja</div>
               <div style="font-size:12px;color:var(--muted);margin-top:4px;">${esc(c.explicacion)}</div>
@@ -156,10 +177,11 @@
               <button class="btn small" id="_nsRot">Girar 90°</button>
               <span style="font-size:12px;color:var(--muted);">Rueda o pellizco: zoom. Arrastra el fondo: mover vista. Arrastra una pieza: acomodarla a mano.</span>
             </div>
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px;">
+            <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:6px;">
               <div class="kpi-box" style="padding:8px;"><div class="kl">Hojas usadas</div><div class="kv">${c.completas}</div></div>
-              <div class="kpi-box" style="padding:8px;"><div class="kl">Aprovechamiento real</div><div class="kv">${c.aprov}%</div></div>
               <div class="kpi-box" style="padding:8px;"><div class="kl">Costo material</div><div class="kv" style="color:var(--accent);">$${moneyN(costo)}</div></div>
+              <div class="kpi-box" style="padding:8px;"><div class="kl">Aprovechamiento real</div><div class="kv">${c.aprov}%</div><div style="font-size:11px;color:var(--muted);">Área de las siluetas. Solo informa.</div></div>
+              <div class="kpi-box" style="padding:8px;"><div class="kl">Aprovechamiento a cobrar</div><div class="kv">${c.aprovCobrar}%</div><div style="font-size:11px;color:var(--muted);">Cada figura cuenta como su caja. El costo usa este número y los sobrantes que no se reutilizan.</div></div>
             </div>
             ${(st.imposibles || []).length ? `<div style="color:var(--red);font-size:12px;font-weight:700;">⚠️ ${st.imposibles.length} pieza(s) no caben en la hoja.</div>` : ""}
             <div id="_nsVista" style="flex:1;min-height:280px;overflow:hidden;background:#e2e8f0;border-radius:8px;position:relative;">
@@ -204,11 +226,27 @@
         } catch (err) { alert(err.message || "No se pudo leer el DXF"); }
       };
       $n("_nsFoto").onchange = (e) => {
-        const f = e.target.files[0]; if (!f) return;
+        const f = e.target.files[0]; if (!f || st.procesando) return;
         const img = new Image();
-        img.onload = () => { st.foto = img; st.fotoMsg = "Da clic sobre la pieza."; render(); };
+        img.onload = () => {
+          st.foto = img;
+          st.recorte = null;
+          st.fotoPaso = 2;
+          st.fotoMsg = "Paso 2: da un clic sobre la pieza. Un solo clic.";
+          render();
+        };
         img.src = URL.createObjectURL(f);
       };
+      ov.querySelectorAll("[data-npick]").forEach((row) => {
+        row.onclick = (ev) => {
+          if (ev.target.closest("input,button")) return;
+          const i = Number(row.dataset.npick);
+          const idx = st.layout.findIndex((p) => p.src === i || (st.piezas[i] && p.label === st.piezas[i].label));
+          st.sel = idx;
+          st.piezaNueva = i;
+          dibujar();
+        };
+      });
       $n("_nsZm").onclick = () => { st.zoom = Math.max(0.4, st.zoom / 1.2); dibujar(); };
       $n("_nsZp").onclick = () => { st.zoom = Math.min(8, st.zoom * 1.2); dibujar(); };
       $n("_nsZf").onclick = () => { st.zoom = 1; st.panX = 0; st.panY = 0; dibujar(); };
@@ -230,8 +268,14 @@
           nest: { W: st.W, H: st.H, sep: st.sep, merma: st.merma, modo: "recomendado", piezas: st.piezas, resumen } });
         ov.remove();
       };
-      if (st.foto) pintarFoto(st.foto);
-      requestAnimationFrame(() => { ajustarCanvas(); dibujar(); bindCanvas(); });
+      if (st.foto || st.fotoPaso > 1) pintarFoto(st.foto);
+      requestAnimationFrame(() => {
+        ajustarCanvas(); dibujar(); bindCanvas();
+        if (st.piezaNueva >= 0) {
+          const row = document.getElementById("_nsPieza" + st.piezaNueva);
+          if (row) row.scrollIntoView({ block: "nearest" });
+        }
+      });
     };
 
     let vista = { escala: 1, ox: 0, oy: 0 };
@@ -290,7 +334,7 @@
         });
         const marcada = st.layout[st.sel] || st.layout[st.hover];
         if (marcada && marcada.hoja === hi) {
-          const txt = (marcada.label || "Pieza") + " · " + Math.round(marcada.w) + "×" + Math.round(marcada.h) + " cm";
+          const txt = (marcada.label || "Pieza") + " · " + fmtCm(marcada.w) + "×" + fmtCm(marcada.h) + " cm";
           ctx.font = "13px sans-serif";
           const tw = ctx.measureText(txt).width + 12;
           let lx = ox + marcada.x * escala;
@@ -389,53 +433,108 @@
     function pintarFoto(img) {
       const box = document.getElementById("_nsFotoBox");
       if (!box) return;
-      box.innerHTML = `<canvas id="_nsFotoCv" style="width:100%;max-width:260px;border:1px solid var(--border);border-radius:8px;cursor:crosshair;"></canvas>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center;">
-          <button class="btn small" id="_nsFondo">Fondo plano</button>
-          <label style="font-size:12px;">Ancho (cm) <input id="_nsAnchoFoto" type="number" value="40" style="width:64px;"></label>
-          <label style="font-size:12px;">Cant. <input id="_nsCantFoto" type="number" value="1" style="width:48px;"></label>
-          <button class="btn small primary" id="_nsUsarFoto" disabled>Usar silueta</button>
-        </div><div id="_nsPrev"></div>`;
+      if (st.fotoPaso === 3 && st.recorte) {
+        const med = st.anchoFoto > 0 ? EsmaCutout.medidas(st.recorte, st.anchoFoto) : null;
+        box.innerHTML = `<div style="margin-top:6px;padding:8px;border:1px solid var(--border);border-radius:10px;background:repeating-conic-gradient(#e2e8f0 0% 25%, #fff 0% 50%) 50% / 14px 14px;">
+            <div id="_nsPrev" style="display:flex;justify-content:center;"></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:end;">
+            <label style="font-size:12px;">Ancho real (cm)<br><input id="_nsAnchoFoto" type="number" value="${st.anchoFoto}" style="width:80px;"></label>
+            <div style="font-size:12px;">Alto calculado<br><b id="_nsAltoFoto">${med ? fmtCm(med.h) + " cm" : "falta dato"}</b></div>
+            <label style="font-size:12px;">Cant.<br><input id="_nsCantFoto" type="number" value="${st.cantFoto}" style="width:56px;"></label>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+            <button class="btn small primary" id="_nsUsarFoto">Usar esta silueta</button>
+            <button class="btn small" id="_nsOtraFoto">Volver a intentar</button>
+          </div>`;
+        const prev = document.getElementById("_nsPrev");
+        st.recorte.canvas.style.width = "100%";
+        st.recorte.canvas.style.maxWidth = "280px";
+        st.recorte.canvas.style.height = "auto";
+        prev.appendChild(st.recorte.canvas);
+        document.getElementById("_nsAnchoFoto").oninput = (e) => {
+          st.anchoFoto = Number(e.target.value || 0);
+          const m2 = st.anchoFoto > 0 ? EsmaCutout.medidas(st.recorte, st.anchoFoto) : null;
+          document.getElementById("_nsAltoFoto").textContent = m2 ? fmtCm(m2.h) + " cm" : "falta dato";
+        };
+        document.getElementById("_nsCantFoto").onchange = (e) => { st.cantFoto = Math.max(1, Number(e.target.value || 1)); };
+        document.getElementById("_nsOtraFoto").onclick = () => {
+          st.recorte = null;
+          st.fotoPaso = 2;
+          st.fotoMsg = "Paso 2: da un clic sobre la pieza.";
+          render();
+        };
+        document.getElementById("_nsUsarFoto").onclick = () => confirmarSilueta();
+        return;
+      }
+      if (!img) { box.innerHTML = ""; return; }
+      box.innerHTML = `<div style="position:relative;margin-top:6px;">
+          <canvas id="_nsFotoCv" style="width:100%;max-width:280px;border:1px solid var(--border);border-radius:8px;cursor:${st.procesando ? "wait" : "crosshair"};"></canvas>
+          ${st.procesando ? `<div style="margin-top:6px;font-size:12px;font-weight:800;">${esc(st.fotoMsg || "Procesando silueta…")}</div><div class="v2-prog"><i></i></div>` : ""}
+        </div>
+        <div style="margin-top:6px;"><button class="btn small" id="_nsFondo" ${st.procesando ? "disabled" : ""}>Fondo plano</button></div>`;
       const cv = document.getElementById("_nsFotoCv");
-      const escale = Math.min(1, 260 / img.width);
+      const escale = Math.min(1, 280 / img.width);
       cv.width = Math.round(img.width * escale);
       cv.height = Math.round(img.height * escale);
       cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-      let ultimo = null;
-      const mostrar = (rec) => {
-        ultimo = rec;
-        const prev = document.getElementById("_nsPrev");
-        prev.innerHTML = "";
-        rec.canvas.style.width = "120px";
-        rec.canvas.style.background = "repeating-conic-gradient(#e2e8f0 0% 25%, #fff 0% 50%) 50% / 12px 12px";
-        prev.appendChild(rec.canvas);
-        document.getElementById("_nsUsarFoto").disabled = false;
-        st.fotoMsg = "Silueta lista. Pon ancho y cantidad, luego Usar silueta.";
-      };
-      cv.onclick = async (ev) => {
-        const rect = cv.getBoundingClientRect();
-        try { mostrar(await EsmaCutout.recortarClic(img, (ev.clientX - rect.left) / rect.width, (ev.clientY - rect.top) / rect.height)); }
-        catch (err) {
-          try { mostrar(EsmaCutout.recortarFondoPlano(img)); st.fotoMsg = "Se usó fondo plano."; }
-          catch (e2) { st.fotoMsg = err.message || "No se pudo recortar."; }
+      const procesar = async (fn) => {
+        if (st.procesando) return;
+        st.procesando = true;
+        const primera = !(EsmaCutout.modeloListo && EsmaCutout.modeloListo());
+        st.fotoMsg = primera && fn === "clic" ? "Cargando el modelo… la primera vez tarda unos segundos." : "Procesando silueta…";
+        render();
+        try {
+          const rec = fn === "clic" ? await st._clicFoto : EsmaCutout.recortarFondoPlano(img);
+          st.recorte = rec;
+          st.fotoPaso = 3;
+          st.fotoMsg = "Paso 3: revisa el contorno. Si está bien, escribe el ancho y pulsa Usar esta silueta.";
+        } catch (err) {
+          st.fotoPaso = 2;
+          st.fotoMsg = err.message || "No se pudo recortar. Vuelve a dar clic sobre la pieza.";
         }
-      };
-      document.getElementById("_nsFondo").onclick = () => { try { mostrar(EsmaCutout.recortarFondoPlano(img)); } catch (err) { alert(err.message); } };
-      document.getElementById("_nsUsarFoto").onclick = () => {
-        if (!ultimo) { alert("Primero recorta la silueta."); return; }
-        const ancho = Number(document.getElementById("_nsAnchoFoto").value || 0);
-        const cant = Math.max(1, Number(document.getElementById("_nsCantFoto").value || 1));
-        if (!(ancho > 0)) { alert("Escribe el ancho real en cm."); return; }
-        const med = EsmaCutout.medidas(ultimo, ancho);
-        st.piezas.push({
-          label: "Silueta", w: med.w, h: med.h, qty: cant, areaCm2: med.areaCm2, forma: "foto",
-          img: ultimo.canvas.toDataURL("image/png"),
-          medida: `Silueta ${med.w} × ${med.h} cm · área ${med.areaCm2} cm² · ${cant} copia(s)`,
-        });
-        st.fotoMsg = "Silueta agregada a la hoja.";
-        acomodar();
+        st.procesando = false;
+        st._clicFoto = null;
         render();
       };
+      cv.onclick = (ev) => {
+        if (st.procesando || st.fotoPaso !== 2) return;
+        const rect = cv.getBoundingClientRect();
+        const nx = (ev.clientX - rect.left) / rect.width;
+        const ny = (ev.clientY - rect.top) / rect.height;
+        st._clicFoto = EsmaCutout.recortarClic(img, nx, ny);
+        procesar("clic");
+      };
+      const fondo = document.getElementById("_nsFondo");
+      if (fondo) fondo.onclick = () => procesar("fondo");
+    }
+
+    function confirmarSilueta() {
+      if (!st.recorte || st.procesando) return;
+      const inp = document.getElementById("_nsAnchoFoto");
+      if (inp) st.anchoFoto = Number(inp.value || 0);
+      const cantInp = document.getElementById("_nsCantFoto");
+      if (cantInp) st.cantFoto = Math.max(1, Number(cantInp.value || 1));
+      const ancho = Number(st.anchoFoto || 0);
+      const cant = Math.max(1, Number(st.cantFoto || 1));
+      if (!(ancho > 0)) { alert("Escribe el ancho real en cm."); return; }
+      const med = EsmaCutout.medidas(st.recorte, ancho);
+      st.piezas.push({
+        label: "Silueta", w: med.w, h: med.h, qty: cant, areaCm2: med.areaCm2, forma: "foto",
+        img: st.recorte.canvas.toDataURL("image/png"),
+        medida: `Caja ${fmtCm(med.w)} × ${fmtCm(med.h)} cm · área de silueta ${med.areaCm2} cm² · ${cant} copia(s)`,
+      });
+      st.piezaNueva = st.piezas.length - 1;
+      st.fotoPaso = 4;
+      st.fotoMsg = "Paso 4: la silueta quedó en la hoja y en la lista, marcada.";
+      st.recorte = null;
+      acomodar();
+      st.sel = -1;
+      for (let i = st.layout.length - 1; i >= 0; i--) {
+        if (st.layout[i].src === st.piezaNueva) { st.sel = i; break; }
+      }
+      if (st.sel < 0) st.sel = st.layout.length - 1;
+      render();
     }
 
     render();

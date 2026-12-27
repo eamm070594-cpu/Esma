@@ -168,5 +168,7 @@
     };
   }
 
-  root.EsmaCutout = { cargarMotor, recortarClic, recortarFondoPlano, medidas };
+  function modeloListo() { return !!segmenter; }
+
+  root.EsmaCutout = { cargarMotor, recortarClic, recortarFondoPlano, medidas, modeloListo };
 })(typeof self !== "undefined" ? self : this);

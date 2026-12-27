@@ -181,6 +181,18 @@ if (cobroSil.restos && cobroSil.restos.length) {
 }
 console.log("  área real", cobroSil.areaPiezas, "cm² · aprov", cobroSil.aprov + "% · cobra", cobroSil.cobrar, "·", cobroSil.explicacion);
 
+const pato = nest.acomodarMaxRects([{ label: "pato", w: 40, h: 50, qty: 1, areaCm2: 1000, forma: "foto" }], HOJA.W, HOJA.H, HOJA.sep, true);
+const cobroPato = nest.cobroNuevo(pato, HOJA.W, HOJA.H, null);
+const cajaPato = 40 * 50;
+console.log("Silueta irregular ~50% de su caja:", "real", cobroPato.aprov + "%", "a cobrar", cobroPato.aprovCobrar + "%", "caja", cobroPato.areaCaja, "cobra", cobroPato.cobrar);
+assert(cobroPato.areaPiezas === 1000, "el aprovechamiento real sigue usando el área de la silueta");
+assert(cobroPato.areaCaja === cajaPato, "el aprovechamiento a cobrar debe usar el área de la caja");
+assert(cobroPato.aprov === Math.round(1000 / (HOJA.W * HOJA.H) * 100), "el % real sale del área de la silueta");
+assert(cobroPato.aprovCobrar === Math.round(cajaPato / (HOJA.W * HOJA.H) * 100), "el % a cobrar sale del rectángulo de la pieza");
+assert(cobroPato.aprovCobrar > cobroPato.aprov, "en una figura irregular, a cobrar debe ser mayor que el área real");
+assert(cobroPato.cobrar + 1e-9 >= cajaPato / (HOJA.W * HOJA.H), "el costo no puede cobrar menos que la caja de la figura");
+assert(cobroPato.explicacion.indexOf("Aprovechamiento a cobrar") >= 0, "el cobro debe explicar el aprovechamiento a cobrar");
+
 const dxfNest = nest.acomodarMaxRects(dxfPiezas.piezas, HOJA.W, HOJA.H, HOJA.sep, true);
 assert(!nest.hayTraslape(dxfNest.hojas, HOJA.sep), "las piezas DXF no deben traslaparse");
 
