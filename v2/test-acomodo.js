@@ -156,6 +156,31 @@ console.log("Varias piezas + 2 siluetas: hojas", nestVarias.hojas.length, "trasl
 assert(cobroVarias.cobrar + 1e-9 >= cobroVarias.aprov / 100, "el cobro no puede ser menor que el área de las piezas");
 assert(cobroVarias.explicacion.indexOf("Aprovechamiento real") >= 0, "el cobro debe explicar el aprovechamiento real");
 
+const siluetas = Array.from({ length: 11 }, (_, i) => ({ label: "sil" + i, w: 40, h: 40, qty: 1, areaCm2: 1100 }));
+const nestSil = nest.acomodarMaxRects(siluetas, HOJA.W, HOJA.H, HOJA.sep, true);
+assert(nestSil.hojas.length === 1, "11 siluetas 40×40 deben caber en 1 hoja");
+assert(!nest.hayTraslape(nestSil.hojas, HOJA.sep), "las siluetas 40×40 no deben traslaparse");
+const filasY = {};
+nestSil.hojas[0].piezas.forEach((p) => {
+  const k = String(Math.round(p.y * 2) / 2);
+  filasY[k] = (filasY[k] || 0) + 1;
+});
+const maxFila = Math.max(...Object.values(filasY));
+console.log("11 siluetas 40×40: hojas", nestSil.hojas.length, "máximo por fila", maxFila, "filas", filasY);
+assert(maxFila >= 3, "en hoja 122 cm deben caber 3 siluetas de 40 cm por fila");
+const cobroSil = nest.cobroNuevo(nestSil, HOJA.W, HOJA.H, null);
+const aprovReal = Math.round((11 * 1100) / (HOJA.W * HOJA.H) * 100);
+assert(cobroSil.areaPiezas === 11 * 1100, "el aprovechamiento debe usar el área real de la silueta, no el rectángulo");
+assert(cobroSil.aprov === aprovReal, "el % debe salir del área real");
+assert(cobroSil.cobrar + 1e-9 >= cobroSil.areaPiezas / (HOJA.W * HOJA.H), "el cobro no puede ser menor que el área real");
+if (cobroSil.restos && cobroSil.restos.length) {
+  assert(cobroSil.restos.every((r) => Math.min(r.w, r.h) >= 20), "solo se descuenta un rectángulo reusable de al menos 20 cm");
+  assert(cobroSil.cobrar < 1, "si queda sobrante reusable, no se cobra la hoja completa");
+} else {
+  assert(cobroSil.cobrar >= 1 - 1e-9, "si no queda sobrante reusable, se cobra la hoja");
+}
+console.log("  área real", cobroSil.areaPiezas, "cm² · aprov", cobroSil.aprov + "% · cobra", cobroSil.cobrar, "·", cobroSil.explicacion);
+
 const dxfNest = nest.acomodarMaxRects(dxfPiezas.piezas, HOJA.W, HOJA.H, HOJA.sep, true);
 assert(!nest.hayTraslape(dxfNest.hojas, HOJA.sep), "las piezas DXF no deben traslaparse");
 

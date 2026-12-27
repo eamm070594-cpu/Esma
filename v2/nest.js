@@ -136,24 +136,75 @@
     return true;
   }
 
-  /** MaxRects: rellena huecos bajo piezas bajitas. */
-  function acomodarMaxRects(pieces, W, H, sep, girar) {
-    const items = expandPieces(pieces);
-    const imposibles = [];
-    const ok = [];
-    items.forEach((it) => {
-      const cabe = fits(it.w, it.h, W, H, sep) || (girar && fits(it.h, it.w, W, H, sep));
-      if (!cabe) imposibles.push(it);
-      else ok.push(it);
-    });
-    ok.sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h);
+  function orientar(it, girar, modo) {
+    const base = { w: it.w, h: it.h, rot: !!it.rot };
+    if (!girar || Math.abs(it.w - it.h) < 1e-9) return [base];
+    const girada = { w: it.h, h: it.w, rot: !it.rot };
+    if (modo === "ancho") return base.w >= girada.w ? [base, girada] : [girada, base];
+    if (modo === "bajo") return base.h <= girada.h ? [base, girada] : [girada, base];
+    return [base, girada];
+  }
+
+  function resultadoDe(hojas, imposibles) {
+    const areaPiezas = hojas.reduce((a, s) => a + s.piezas.reduce((b, p) => b + (p.areaCm2 != null ? p.areaCm2 : p.w * p.h), 0), 0);
+    hojas.forEach((s) => { delete s.free; delete s.filas; });
+    return { hojas, imposibles, areaPiezas, totalPiezas: hojas.reduce((a, s) => a + s.piezas.length, 0) };
+  }
+
+  function puntaje(res, W, H) {
+    const alto = res.hojas.reduce((a, s) => a + (s.usedY || 0), 0);
+    return res.hojas.length * 1e9 + res.imposibles.length * 1e7 + alto;
+  }
+
+  /** Estante: llena cada fila de izquierda a derecha, probando giro. */
+  function acomodarEstante(ok, W, H, sep, girar, modoGiro) {
     const hojas = [];
+    const imposibles = [];
+    const nueva = () => { const s = { piezas: [], filas: [], usedY: 0 }; hojas.push(s); return s; };
+    ok.forEach((it) => {
+      const opts = orientar(it, girar, modoGiro).filter((c) => c.w <= W + 1e-9 && c.h <= H + 1e-9);
+      if (!opts.length) { imposibles.push(it); return; }
+      let puesto = false;
+      for (const s of hojas) {
+        for (const c of opts) {
+          for (const fila of s.filas) {
+            if (fila.x + c.w <= W + 1e-9 && c.h <= fila.h + 1e-9) {
+              s.piezas.push({ ...it, w: c.w, h: c.h, rot: c.rot, x: fila.x, y: fila.y });
+              fila.x += c.w + sep;
+              puesto = true; break;
+            }
+          }
+          if (puesto) break;
+          if (s.usedY + c.h <= H + 1e-9) {
+            s.filas.push({ x: c.w + sep, y: s.usedY, h: c.h });
+            s.piezas.push({ ...it, w: c.w, h: c.h, rot: c.rot, x: 0, y: s.usedY });
+            s.usedY += c.h + sep;
+            puesto = true; break;
+          }
+        }
+        if (puesto) break;
+      }
+      if (!puesto) {
+        const s = nueva();
+        const c = opts[0];
+        s.filas.push({ x: c.w + sep, y: 0, h: c.h });
+        s.piezas.push({ ...it, w: c.w, h: c.h, rot: c.rot, x: 0, y: 0 });
+        s.usedY = c.h + sep;
+      }
+    });
+    return resultadoDe(hojas, imposibles);
+  }
+
+  function acomodarMaxRectsUna(ok, W, H, sep, girar, orden) {
+    const lista = ok.slice().sort(orden);
+    const hojas = [];
+    const imposibles = [];
     const nuevaHoja = () => {
       const s = { rows: [], usedY: 0, piezas: [], free: [{ x: 0, y: 0, w: W, h: H }] };
       hojas.push(s);
       return s;
     };
-    ok.forEach((it) => {
+    lista.forEach((it) => {
       let placed = false;
       for (const s of hojas) {
         if (placeOnSheet(s, it, W, H, sep, girar)) { placed = true; break; }
@@ -163,9 +214,33 @@
         if (!placeOnSheet(s, it, W, H, sep, girar)) imposibles.push(it);
       }
     });
-    const areaPiezas = hojas.reduce((a, s) => a + s.piezas.reduce((b, p) => b + (p.areaCm2 != null ? p.areaCm2 : p.w * p.h), 0), 0);
-    hojas.forEach((s) => { delete s.free; });
-    return { hojas, imposibles, areaPiezas, totalPiezas: hojas.reduce((a, s) => a + s.piezas.length, 0) };
+    return resultadoDe(hojas, imposibles);
+  }
+
+  /** Prueba estante y MaxRects, con giro, y se queda con menos hojas y menos alto usado. */
+  function acomodarMaxRects(pieces, W, H, sep, girar) {
+    const items = expandPieces(pieces);
+    const imposiblesBase = [];
+    const ok = [];
+    items.forEach((it) => {
+      const cabe = fits(it.w, it.h, W, H, sep) || (girar && fits(it.h, it.w, W, H, sep)) || (it.w <= W && it.h <= H) || (girar && it.h <= W && it.w <= H);
+      if (!cabe) imposiblesBase.push(it);
+      else ok.push(it);
+    });
+    const ordenLado = (a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h;
+    const ordenAncho = (a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w - a.w;
+    const ordenArea = (a, b) => b.w * b.h - a.w * a.h || Math.max(b.w, b.h) - Math.max(a.w, a.h);
+    const candidatos = [
+      acomodarEstante(ok.slice().sort(ordenLado), W, H, sep, girar, "bajo"),
+      acomodarEstante(ok.slice().sort(ordenAncho), W, H, sep, girar, "ancho"),
+      acomodarEstante(ok.slice().sort(ordenArea), W, H, sep, girar, "bajo"),
+      acomodarMaxRectsUna(ok, W, H, sep, girar, ordenLado),
+      acomodarMaxRectsUna(ok, W, H, sep, girar, ordenArea),
+    ];
+    candidatos.sort((a, b) => puntaje(a, W, H) - puntaje(b, W, H));
+    const best = candidatos[0];
+    best.imposibles = imposiblesBase.concat(best.imposibles);
+    return best;
   }
 
   /** Un sobrante rectangular se puede guardar y reutilizar si su lado menor mide esto (cm). */

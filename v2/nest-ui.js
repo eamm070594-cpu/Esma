@@ -32,6 +32,7 @@
       dxfInfo: "",
       foto: null,
       fotoMsg: "",
+      hover: -1,
       zoom: 1,
       panX: 0,
       panY: 0,
@@ -285,11 +286,22 @@
             ctx.strokeRect(x, y, w, h);
           }
           ctx.restore();
-          if (idx === st.sel) { ctx.strokeStyle = "#0f766e"; ctx.lineWidth = 3; ctx.strokeRect(x, y, w, h); }
-          ctx.fillStyle = "#0f172a";
-          ctx.font = "12px sans-serif";
-          ctx.fillText((p.label || "") + " " + Math.round(p.w) + "×" + Math.round(p.h) + " cm", x + 4, y + 14);
+          if (idx === st.sel || idx === st.hover) { ctx.strokeStyle = "#0f766e"; ctx.lineWidth = 3; ctx.strokeRect(x, y, w, h); }
         });
+        const marcada = st.layout[st.sel] || st.layout[st.hover];
+        if (marcada && marcada.hoja === hi) {
+          const txt = (marcada.label || "Pieza") + " · " + Math.round(marcada.w) + "×" + Math.round(marcada.h) + " cm";
+          ctx.font = "13px sans-serif";
+          const tw = ctx.measureText(txt).width + 12;
+          let lx = ox + marcada.x * escala;
+          let ly = oy + marcada.y * escala - 8;
+          if (ly < oy + 16) ly = oy + marcada.y * escala + marcada.h * escala + 18;
+          if (lx + tw > ox + st.W * escala) lx = ox + st.W * escala - tw;
+          ctx.fillStyle = "rgba(15,23,42,.88)";
+          ctx.fillRect(lx, ly - 16, tw, 20);
+          ctx.fillStyle = "#fff";
+          ctx.fillText(txt, lx + 6, ly - 2);
+        }
         oy += st.H * escala + 12;
       }
     }
@@ -337,7 +349,21 @@
         dibujar();
       };
       cv.onpointermove = (ev) => {
-        if (!modo) return;
+        if (!modo) {
+          const rect = cv.getBoundingClientRect();
+          const mx = (ev.clientX - rect.left) * (cv.width / rect.width);
+          const my = (ev.clientY - rect.top) * (cv.height / rect.height);
+          const hit = hojaEn(mx, my);
+          let hover = -1;
+          if (hit) {
+            for (let i = st.layout.length - 1; i >= 0; i--) {
+              const p = st.layout[i];
+              if (p.hoja === hit.hi && hit.x >= p.x && hit.x <= p.x + p.w && hit.y >= p.y && hit.y <= p.y + p.h) { hover = i; break; }
+            }
+          }
+          if (hover !== st.hover) { st.hover = hover; dibujar(); }
+          return;
+        }
         if (modo === "pan" && last) {
           st.panX += ev.clientX - last.x; st.panY += ev.clientY - last.y;
           last = { x: ev.clientX, y: ev.clientY }; dibujar(); return;
