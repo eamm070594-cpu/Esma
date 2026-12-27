@@ -35,6 +35,18 @@
     "diciembre",
   ];
 
+  const WEEKDAYS = {
+    domingo: 0,
+    lunes: 1,
+    martes: 2,
+    miercoles: 3,
+    jueves: 4,
+    viernes: 5,
+    sabado: 6,
+  };
+
+  const WEEKDAY_NAMES = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
   const NUMBER_WORDS = {
     un: 1,
     uno: 1,
@@ -194,6 +206,63 @@
     return year + "-" + mm + "-" + dd;
   }
 
+  function dateFromParts(day, month, year, now, source, start, end) {
+    return {
+      deliveryDate: day + " de " + MONTH_NAMES[month],
+      deliveryDateIso: isoDate(year, month, day),
+      start: start,
+      end: end,
+      source: source,
+    };
+  }
+
+  function addDays(now, days) {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+    return date;
+  }
+
+  function extractRelativeDate(norm, now) {
+    const today = now || new Date();
+    const relative = [
+      { re: /\bhoy\b/, days: 0, label: "hoy" },
+      { re: /\bpasado\s+manana\b/, days: 2, label: "pasado mañana" },
+      { re: /\bmanana\b/, days: 1, label: "mañana" },
+    ];
+    for (let i = 0; i < relative.length; i += 1) {
+      const match = relative[i].re.exec(norm);
+      if (!match) continue;
+      const date = addDays(today, relative[i].days);
+      return {
+        deliveryDate: relative[i].label + " " + date.getDate() + " de " + MONTH_NAMES[date.getMonth() + 1],
+        deliveryDateIso: isoDate(date.getFullYear(), date.getMonth() + 1, date.getDate()),
+        start: match.index,
+        end: match.index + match[0].length,
+        source: "relative",
+      };
+    }
+
+    const weekdayAlt = Object.keys(WEEKDAYS).join("|");
+    const weekdayRe = new RegExp(
+      "\\b(?:para\\s+)?(?:el\\s+|este\\s+|proximo\\s+|siguiente\\s+)?(" + weekdayAlt + ")\\b"
+    );
+    const weekdayMatch = weekdayRe.exec(norm);
+    if (weekdayMatch) {
+      const target = WEEKDAYS[weekdayMatch[1]];
+      const current = today.getDay();
+      let delta = (target - current + 7) % 7;
+      if (delta === 0) delta = 7;
+      const date = addDays(today, delta);
+      return {
+        deliveryDate: WEEKDAY_NAMES[target] + " " + date.getDate() + " de " + MONTH_NAMES[date.getMonth() + 1],
+        deliveryDateIso: isoDate(date.getFullYear(), date.getMonth() + 1, date.getDate()),
+        start: weekdayMatch.index,
+        end: weekdayMatch.index + weekdayMatch[0].length,
+        source: "weekday",
+      };
+    }
+    return null;
+  }
+
   function extractDate(original, now) {
     const norm = normalize(original);
     const monthAlt = Object.keys(MONTHS).join("|");
@@ -205,13 +274,7 @@
       const day = Number(longMatch[1]);
       const month = MONTHS[longMatch[2]];
       const year = resolveYear(day, month, longMatch[3] ? Number(longMatch[3]) : 0, now);
-      return {
-        deliveryDate: day + " de " + MONTH_NAMES[month],
-        deliveryDateIso: isoDate(year, month, day),
-        start: longMatch.index,
-        end: longMatch.index + longMatch[0].length,
-        source: "long",
-      };
+      return dateFromParts(day, month, year, now, "long", longMatch.index, longMatch.index + longMatch[0].length);
     }
 
     const numRe = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -221,15 +284,12 @@
       const month = Number(numMatch[2]);
       if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
         const year = resolveYear(day, month, numMatch[3] ? Number(numMatch[3]) : 0, now);
-        return {
-          deliveryDate: day + " de " + MONTH_NAMES[month],
-          deliveryDateIso: isoDate(year, month, day),
-          start: numMatch.index,
-          end: numMatch.index + numMatch[0].length,
-          source: "numeric",
-        };
+        return dateFromParts(day, month, year, now, "numeric", numMatch.index, numMatch.index + numMatch[0].length);
       }
     }
+
+    const relative = extractRelativeDate(norm, now || new Date());
+    if (relative) return relative;
 
     return {
       deliveryDate: "",
@@ -281,7 +341,7 @@
   function detectProduct(original) {
     const norm = normalize(original);
     const products = productCatalog();
-    const order = ["mini_topper", "cake_topper", "termo", "letrero_neon", "caja_mdf"];
+    const order = ["mini_topper", "cake_topper", "termo", "letrero_neon", "caja_mdf", "recuerdo"];
     for (let i = 0; i < order.length; i += 1) {
       const product = products[order[i]];
       if (!product) continue;
@@ -355,13 +415,43 @@
     return hits;
   }
 
+  function parseQuantityToken(raw) {
+    const token = String(raw || "").trim();
+    if (/^\d{1,3}(?:[.,]\d{3})+$/.test(token)) return Number(token.replace(/[.,]/g, ""));
+    if (/^\d{1,3}(?:\s\d{3})+$/.test(token)) return Number(token.replace(/\s/g, ""));
+    if (/^\d+$/.test(token)) return Number(token);
+    return null;
+  }
+
+  function extractDozen(norm) {
+    const media = /\bmedia\s+docena\b/.exec(norm);
+    if (media) return { value: 6, start: media.index, end: media.index + media[0].length };
+    const digit = /\b(\d+)\s+docenas?\b/.exec(norm);
+    if (digit) return { value: Number(digit[1]) * 12, start: digit.index, end: digit.index + digit[0].length };
+    const words = findWordNumber(norm);
+    const dozen = /\bdocenas?\b/.exec(norm);
+    if (dozen) {
+      const before = words.filter(function (hit) {
+        return hit.end <= dozen.index && dozen.index - hit.end <= 4;
+      });
+      const count = before.length ? before[before.length - 1].value : 1;
+      return { value: count * 12, start: before.length ? before[before.length - 1].start : dozen.index, end: dozen.index + dozen[0].length };
+    }
+    return null;
+  }
+
   function extractQuantity(maskedNorm, product) {
+    const dozen = extractDozen(maskedNorm);
+    if (dozen) return dozen.value;
+
     const digitHits = [];
-    const digitRe = /\b(\d{1,4})\b/g;
+    const digitRe = /\b(\d{1,3}(?:[.,]\d{3})+|\d{1,3}(?:\s\d{3})+|\d+)\b/g;
     let match;
     while ((match = digitRe.exec(maskedNorm))) {
+      const value = parseQuantityToken(match[1]);
+      if (value == null) continue;
       digitHits.push({
-        value: Number(match[1]),
+        value: value,
         start: match.index,
         end: match.index + match[0].length,
       });
@@ -382,14 +472,14 @@
     if (preferred.length) return preferred[0].value;
 
     const strong = digitHits.concat(wordHits).filter(function (hit) {
-      return hit.value >= 2;
+      return hit.value >= 2 || hit.value === 0;
     });
     if (strong.length) return strong[0].value;
 
     const oneNear = ones.filter(nearProduct);
     if (oneNear.length) return 1;
 
-    if (digitHits.length === 1 && digitHits[0].value >= 1) return digitHits[0].value;
+    if (digitHits.length === 1) return digitHits[0].value;
     return 1;
   }
 
@@ -428,7 +518,7 @@
     return collapse(phrase).replace(/[.,;:!?]+$/g, "");
   }
 
-  function extractTextNames(original, eventName) {
+  function extractTextNames(original, eventName, productType) {
     const patterns = [
       /\bque diga\s+["'«»“”]?([^"'«»“”\n.]+?)["'«»“”]?(?=\s*(?:\.|,|$|entrega|para el|el \d|mi cel|tel))/i,
       /\bque diga\s+["'«»“”]?([^"'«»“”\n.]+)/i,
@@ -443,6 +533,17 @@
       }
     }
 
+    if (productType === "cake_topper" || productType === "mini_topper") {
+      const theme = /\b(?:cake\s+)?topp?ers?\s+de\s+(.+)$/i.exec(original);
+      if (theme) {
+        let phrase = cleanExtractedPhrase(theme[1]);
+        phrase = phrase.replace(/^\d+(?:[.,]\d+)?\s*cm\b/i, "").trim();
+        if (phrase && !/^\d/.test(phrase) && !/^(pastel|boda|bautizo)$/i.test(normalize(phrase))) {
+          return titleCaseName(phrase);
+        }
+      }
+    }
+
     if (eventName) {
       const eventNorm = normalize(eventName).replace(/\s+/g, "\\s+");
       const eventRe = new RegExp(
@@ -451,8 +552,7 @@
       );
       const match = eventRe.exec(original);
       if (match) {
-        let phrase = cleanExtractedPhrase(match[1]);
-        phrase = cleanExtractedPhrase(phrase);
+        const phrase = cleanExtractedPhrase(match[1]);
         if (phrase && !/^(el|la|los|las|un|una)$/i.test(phrase)) return titleCaseName(phrase);
       }
     }
@@ -490,6 +590,7 @@
       productType: "otro",
       productLabel: "Otro",
       quantity: 1,
+      quantityMissing: false,
       size: "",
       sizeCm: null,
       textNames: "",
@@ -514,7 +615,7 @@
     if (sizeHit.start >= 0) masked = maskRange(masked, sizeHit.start, sizeHit.end);
 
     const eventName = extractEvent(original);
-    const textNames = extractTextNames(original, eventName);
+    const textNames = extractTextNames(original, eventName, productHit.productType);
     if (textNames) {
       const textNorm = normalize(textNames);
       const textAt = masked.indexOf(textNorm);
@@ -532,6 +633,7 @@
       productType: productHit.productType,
       productLabel: productHit.productLabel,
       quantity: quantity,
+      quantityMissing: !(Number(quantity) > 0),
       size: sizeHit.size,
       sizeCm: sizeHit.sizeCm,
       textNames: textNames,

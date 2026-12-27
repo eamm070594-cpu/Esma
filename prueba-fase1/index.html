@@ -45,15 +45,24 @@
       <h2>Revisa el borrador</h2>
       <p class="lead">Corrige cualquier campo antes de generar el PDF o el mensaje. Los precios son de ejemplo.</p>
       <div class="price-note" id="priceNote"></div>
+      <div class="notice block hidden" id="reviewIssues"></div>
+      <div class="notice hidden" id="reviewWarnings"></div>
+      <div class="notice hidden" id="nameConflictBox">
+        <p id="nameConflictText"></p>
+        <div class="conflict-actions">
+          <button class="btn btn-ghost" id="btnSamePerson" type="button">Es la misma persona</button>
+          <button class="btn btn-primary" id="btnUpdateName" type="button">Actualizar el nombre</button>
+        </div>
+      </div>
       <div class="grid">
         <div class="field"><label for="fClient">Cliente</label><input id="fClient" placeholder="Si no venía en el mensaje"/></div>
         <div class="field"><label for="fPhone">Teléfono</label><input id="fPhone" inputmode="tel"/></div>
         <div class="field"><label for="fProduct">Producto</label><select id="fProduct"></select></div>
         <div class="field"><label for="fQty">Cantidad</label><input id="fQty" type="number" min="1"/></div>
-        <div class="field"><label for="fSize">Medida</label><input id="fSize" placeholder="15 cm"/></div>
+        <div class="field"><label for="fSize">Medida</label><input id="fSize" placeholder="Ej. 15 cm"/></div>
         <div class="field"><label for="fText">Texto / nombres</label><input id="fText"/></div>
         <div class="field"><label for="fEvent">Evento</label><input id="fEvent"/></div>
-        <div class="field"><label for="fDate">Fecha de entrega</label><input id="fDate" placeholder="14 de febrero"/></div>
+        <div class="field"><label for="fDate">Fecha de entrega</label><input id="fDate" placeholder="Ej. 14 de febrero"/></div>
         <div class="field full"><label for="fNotes">Notas</label><input id="fNotes"/></div>
         <div class="field"><label for="fValidity">Vigencia (días)</label><input id="fValidity" type="number" min="1"/></div>
         <div class="field"><label for="fDeposit">Anticipo (%)</label><input id="fDeposit" type="number" min="0" max="100"/></div>
@@ -82,6 +91,7 @@
     <section class="card hidden" id="step3">
       <h2>PDF y mensaje de WhatsApp</h2>
       <p class="lead">Revisa la hoja y el texto. Nada se envía automáticamente.</p>
+      <div class="notice block hidden" id="sendBlock"></div>
       <div class="split">
         <div class="preview">
           <h3 class="no-print">Vista para PDF</h3>
@@ -103,6 +113,7 @@
 
   <script src="js/brand-config.js"></script>
   <script src="js/price-table.js"></script>
+  <script src="js/example-clients.js"></script>
   <script src="js/parser.js"></script>
   <script src="js/quote.js"></script>
   <script src="js/samples.js"></script>

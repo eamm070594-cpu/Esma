@@ -1,5 +1,6 @@
 (function () {
   const STORAGE_KEY = "esma_fase1_prueba_draft";
+  const CLIENTS_KEY = "esma_fase1_prueba_clients";
   const brand = window.ESMA_BRAND;
   const prices = window.ESMA_PRICE_TABLE;
   const parser = window.ESMA_PARSER;
@@ -30,6 +31,22 @@
     $("brandTag").textContent = brand.tagline;
     $("logoMark").textContent = brand.logoPlaceholder || "E";
     document.title = brand.name + " · Cotizar (prueba)";
+  }
+
+  function loadClients() {
+    try {
+      const raw = localStorage.getItem(CLIENTS_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (err) {
+      localStorage.removeItem(CLIENTS_KEY);
+    }
+    const seed = (window.ESMA_EXAMPLE_CLIENTS || []).slice();
+    localStorage.setItem(CLIENTS_KEY, JSON.stringify(seed));
+    return seed;
+  }
+
+  function saveClients(list) {
+    localStorage.setItem(CLIENTS_KEY, JSON.stringify(list));
   }
 
   function save() {
@@ -100,7 +117,8 @@
     draft.phone = $("fPhone").value.trim();
     draft.productType = $("fProduct").value;
     draft.productLabel = prices.products[draft.productType].label;
-    draft.quantity = Number($("fQty").value) || 1;
+    const qtyRaw = $("fQty").value;
+    draft.quantity = qtyRaw === "" ? 0 : Number(qtyRaw);
     draft.size = $("fSize").value.trim();
     const sizeMatch = String(draft.size).match(/(\d+(?:[.,]\d+)?)/);
     draft.sizeCm = sizeMatch ? Number(sizeMatch[1].replace(",", ".")) : null;
@@ -111,11 +129,60 @@
     draft.validityDays = Number($("fValidity").value) || brand.quoteValidityDays;
     draft.depositPercent = Number($("fDeposit").value) || brand.depositPercent;
     draft.items[0].description = $("fDesc").value.trim();
-    draft.items[0].quantity = Number($("fItemQty").value) || draft.quantity;
-    draft.items[0].unitPrice = Number($("fPrice").value) || 0;
+    const itemQtyRaw = $("fItemQty").value;
+    draft.items[0].quantity = itemQtyRaw === "" ? 0 : Number(itemQtyRaw);
+    draft.items[0].unitPrice = $("fPrice").value === "" ? 0 : Number($("fPrice").value);
     draft.items[0].material = $("fMaterial").value.trim();
     state.draft = quoteApi.recalc(draft);
     save();
+  }
+
+  function renderNotices() {
+    const d = state.draft;
+    const review = (d && d.review) || quoteApi.inspectDraft(d);
+    const issuesBox = $("reviewIssues");
+    const warnBox = $("reviewWarnings");
+    const conflictBox = $("nameConflictBox");
+
+    if (review.issues.length) {
+      issuesBox.classList.remove("hidden");
+      issuesBox.innerHTML = review.issues
+        .map(function (issue) {
+          return "<p>" + issue.message + "</p>";
+        })
+        .join("");
+    } else {
+      issuesBox.classList.add("hidden");
+      issuesBox.innerHTML = "";
+    }
+
+    if (review.warnings.length) {
+      warnBox.classList.remove("hidden");
+      warnBox.innerHTML = review.warnings
+        .map(function (warning) {
+          return "<p>" + warning.message + "</p>";
+        })
+        .join("");
+    } else {
+      warnBox.classList.add("hidden");
+      warnBox.innerHTML = "";
+    }
+
+    if (d.nameConflict && !d.nameConflictResolved) {
+      conflictBox.classList.remove("hidden");
+      $("nameConflictText").textContent =
+        "El teléfono " +
+        d.nameConflict.phone +
+        " ya está como " +
+        d.nameConflict.existingName +
+        ". En el mensaje dice " +
+        d.nameConflict.askedName +
+        ". ¿Es la misma persona o actualizo el nombre?";
+    } else {
+      conflictBox.classList.add("hidden");
+    }
+
+    $("btnToSend").disabled = !review.canSend;
   }
 
   function renderReview() {
@@ -123,7 +190,7 @@
     $("fClient").value = d.clientName || "";
     $("fPhone").value = d.phone || "";
     $("fProduct").innerHTML = productOptions(d.productType);
-    $("fQty").value = d.quantity;
+    $("fQty").value = d.quantity > 0 ? d.quantity : d.quantity === 0 ? 0 : "";
     $("fSize").value = d.size || "";
     $("fText").value = d.textNames || "";
     $("fEvent").value = d.event || "";
@@ -137,6 +204,7 @@
     $("fMaterial").value = d.items[0].material;
     $("priceNote").textContent = prices.label;
     updateTotals();
+    renderNotices();
   }
 
   function updateTotals() {
@@ -148,6 +216,27 @@
 
   function renderSend() {
     const d = state.draft;
+    const review = d.review || quoteApi.inspectDraft(d);
+    const sendBlock = $("sendBlock");
+    if (!review.canSend) {
+      sendBlock.classList.remove("hidden");
+      sendBlock.innerHTML =
+        "<p>Aviso interno: no se genera PDF ni WhatsApp mientras falte un dato.</p>" +
+        review.issues
+          .map(function (issue) {
+            return "<p>" + issue.message + "</p>";
+          })
+          .join("");
+      $("pdfSheet").innerHTML = "<p class='muted'>Completa el borrador para ver la hoja.</p>";
+      $("waPreview").textContent = "";
+      $("btnPdf").disabled = true;
+      $("btnCopy").disabled = true;
+      return;
+    }
+
+    sendBlock.classList.add("hidden");
+    $("btnPdf").disabled = false;
+    $("btnCopy").disabled = false;
     const item = d.items[0];
     $("pdfSheet").innerHTML =
       "<header><div><strong>" +
@@ -211,8 +300,28 @@
       return;
     }
     const extracted = parser.parseMessage(state.message);
-    state.draft = quoteApi.buildDraft(extracted);
+    state.draft = quoteApi.buildDraft(extracted, { directory: loadClients() });
     setStep(2);
+  }
+
+  function resolveConflict(keepExisting) {
+    if (!state.draft || !state.draft.nameConflict) return;
+    if (keepExisting) {
+      state.draft.clientName = state.draft.nameConflict.existingName;
+    } else {
+      const clients = loadClients().map(function (client) {
+        if (client.phone === state.draft.nameConflict.phone) {
+          return Object.assign({}, client, { name: state.draft.nameConflict.askedName });
+        }
+        return client;
+      });
+      saveClients(clients);
+      state.draft.clientName = state.draft.nameConflict.askedName;
+    }
+    state.draft.nameConflictResolved = true;
+    state.draft = quoteApi.recalc(state.draft);
+    save();
+    renderReview();
   }
 
   function bind() {
@@ -229,15 +338,28 @@
     });
     $("btnToSend").addEventListener("click", function () {
       readReviewForm();
+      if (!state.draft.review.canSend) {
+        renderNotices();
+        toast("Faltan datos para generar PDF o WhatsApp");
+        return;
+      }
       setStep(3);
     });
     $("btnBack2").addEventListener("click", function () {
       setStep(2);
     });
     $("btnPdf").addEventListener("click", function () {
+      if (!state.draft.review.canSend) {
+        toast("Falta un precio o un dato. No se genera el PDF.");
+        return;
+      }
       window.print();
     });
     $("btnCopy").addEventListener("click", async function () {
+      if (!state.draft.review.canSend) {
+        toast("Falta un precio o un dato. No se arma el WhatsApp.");
+        return;
+      }
       const text = quoteApi.buildWhatsAppMessage(state.draft);
       try {
         await navigator.clipboard.writeText(text);
@@ -247,11 +369,17 @@
         toast("Copia el texto de la vista previa");
       }
     });
+    $("btnSamePerson").addEventListener("click", function () {
+      resolveConflict(true);
+    });
+    $("btnUpdateName").addEventListener("click", function () {
+      resolveConflict(false);
+    });
     $("btnRecalc").addEventListener("click", function () {
       readReviewForm();
       const extracted = {
         productType: state.draft.productType,
-        quantity: Number($("fQty").value) || 1,
+        quantity: Number($("fQty").value) || 0,
         sizeCm: state.draft.sizeCm,
       };
       $("fPrice").value = quoteApi.unitPriceFor(extracted);
@@ -268,7 +396,7 @@
           if (id === "fProduct" || id === "fQty" || id === "fSize") {
             const extracted = {
               productType: state.draft.productType,
-              quantity: Number($("fQty").value) || 1,
+              quantity: Number($("fQty").value) || 0,
               sizeCm: state.draft.sizeCm,
             };
             $("fPrice").value = quoteApi.unitPriceFor(extracted);
@@ -277,6 +405,7 @@
             readReviewForm();
           }
           updateTotals();
+          renderNotices();
         });
       }
     );
@@ -286,6 +415,7 @@
   fillSamples();
   bind();
   load();
+  loadClients();
   if (state.draft && state.step === 1) state.step = 2;
   render();
 })();

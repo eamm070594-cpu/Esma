@@ -226,7 +226,8 @@ textarea:focus, input:focus, select:focus {
 
 .field.full { grid-column: 1 / -1; }
 
-.price-note {
+.price-note,
+.notice {
   margin: 16px 0;
   background: var(--warn-soft);
   color: var(--warn);
@@ -234,6 +235,20 @@ textarea:focus, input:focus, select:focus {
   padding: 10px 12px;
   font-size: 13px;
   font-weight: 650;
+}
+
+.notice.block {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.notice p + p { margin-top: 6px; }
+
+.conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .line-edit {

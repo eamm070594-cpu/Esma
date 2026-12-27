@@ -16,9 +16,11 @@ Banner visible: **VERSIÓN DE PRUEBA — datos de ejemplo**.
 2. El parser (reglas y regex en español) extrae cliente, teléfono, producto, cantidad, medida, texto, evento, fecha y notas.
 3. Se arma un borrador editable con precios de ejemplo.
 4. **Generar PDF** abre la impresión del navegador (Guardar como PDF).
-5. **Copiar mensaje de WhatsApp** copia un texto con el beneficio primero. Nada se envía solo.
+5. **Copiar mensaje de WhatsApp** copia un texto que empieza con el saludo. Nada se envía solo.
 
-Los precios viven en `js/price-table.js`. La marca vive en `js/brand-config.js`. El borrador se guarda solo en `localStorage`.
+Si falta precio o cantidad, o hay un nombre distinto para un teléfono ya registrado, el prototipo avisa en pantalla y no arma PDF ni WhatsApp.
+
+Los precios viven en `js/price-table.js`. La marca vive en `js/brand-config.js`. Los clientes de ejemplo viven en `js/example-clients.js`. El borrador y el directorio de prueba se guardan solo en `localStorage`.
 
 ## Fase 2 (fuera de este prototipo)
 

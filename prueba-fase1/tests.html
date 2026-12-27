@@ -21,7 +21,7 @@
         <div class="logo">E</div>
         <div>
           <h1>Pruebas del parser</h1>
-          <p>10 mensajes de ejemplo en español</p>
+          <p>Mensajes de ejemplo y casos de revisión</p>
         </div>
       </div>
       <a href="index.html">Volver a Cotizar</a>
@@ -34,14 +34,15 @@
   </div>
   <script src="js/brand-config.js"></script>
   <script src="js/price-table.js"></script>
+  <script src="js/example-clients.js"></script>
   <script src="js/parser.js"></script>
   <script src="js/quote.js"></script>
   <script src="js/samples.js"></script>
   <script>
-    const results = window.ESMA_SAMPLES.runAll(window.ESMA_PARSER);
+    const results = window.ESMA_SAMPLES.runAll(window.ESMA_PARSER, window.ESMA_QUOTE);
     const passed = results.filter(function (r) { return r.ok; }).length;
     document.getElementById("summary").textContent =
-      passed + " de " + results.length + " mensajes pasaron";
+      passed + " de " + results.length + " pruebas pasaron";
     document.getElementById("results").innerHTML = results.map(function (r) {
       return '<div class="result"><div class="' + (r.ok ? "ok" : "fail") + '">' +
         (r.ok ? "OK" : "FALLÓ") + " · " + r.title + "</div>" +

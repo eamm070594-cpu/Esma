@@ -33,6 +33,7 @@
       termo: "Termo de acero con grabado láser del logo o nombre (dato de ejemplo)",
       letrero_neon: "Neón LED flexible sobre base de acrílico (dato de ejemplo)",
       caja_mdf: "Caja de MDF cortada a láser, lista para armar (dato de ejemplo)",
+      recuerdo: "Recuerdo de MDF cortado a láser (dato de ejemplo)",
       otro: "Material por confirmar en el taller (dato de ejemplo)",
     },
     benefits: {
@@ -46,6 +47,8 @@
         "Tu espacio se reconoce de noche y de día: el letrero llama la atención y deja claro el nombre del negocio o del evento.",
       caja_mdf:
         "Tus recuerdos o regalos llegan presentados, listos para entregar, con un acabado de taller.",
+      recuerdo:
+        "Tus invitados se llevan un recuerdo del evento, listo para entregar.",
       otro:
         "Te armamos una pieza a la medida para que el evento o el negocio se vea como lo imaginaste.",
     },
