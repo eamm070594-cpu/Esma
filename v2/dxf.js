@@ -10,7 +10,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  function parseDXF(txt) {
+  function parseDXF(txt, unidadForzada) {
     const L = String(txt || "").split(/\r?\n/);
     const P = [];
     for (let i = 0; i + 1 < L.length; i += 2) P.push([L[i].trim(), L[i + 1].trim()]);
@@ -19,7 +19,8 @@
       if (P[i][0] === "9" && P[i][1] === "$INSUNITS" && P[i + 1][0] === "70") { ins = Number(P[i + 1][1]); break; }
     }
     // 1=in, 2=ft, 4=mm, 5=cm, 6=m. Sin dato → mm.
-    const facMm = { 1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000 }[ins] || 1;
+    const porUnidad = { mm: 1, cm: 10, in: 25.4, pulgadas: 25.4 };
+    const facMm = unidadForzada && porUnidad[unidadForzada] ? porUnidad[unidadForzada] : ({ 1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000 }[ins] || 1);
     let k = P.findIndex((p) => p[0] === "2" && p[1] === "ENTITIES");
     if (k < 0) k = 0;
     const ents = [];
@@ -142,7 +143,7 @@
     const aCm = facMm / 10;
     return {
       insunits: ins,
-      unidad: ins === 1 ? "in" : ins === 5 ? "cm" : ins === 6 ? "m" : "mm",
+      unidad: unidadForzada || (ins === 1 ? "in" : ins === 5 ? "cm" : ins === 6 ? "m" : ins === 4 ? "mm" : "mm (sin INSUNITS)"),
       lazos: lazos.map((l) => l.map(([x, y]) => [x * aCm, y * aCm])),
     };
   }
@@ -162,8 +163,8 @@
     return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
   }
 
-  function piezasDesdeDXF(txt, nombre) {
-    const parsed = parseDXF(txt);
+  function piezasDesdeDXF(txt, nombre, unidadForzada) {
+    const parsed = parseDXF(txt, unidadForzada);
     if (!parsed.lazos.length) throw new Error("El DXF no trae figuras cerradas.");
     // Cada lazo grande es una pieza. Huecos (lazos dentro de otro) se restan del área.
     const items = parsed.lazos.map((pts, i) => ({ pts, area: areaPoly(pts), box: caja(pts), i }));

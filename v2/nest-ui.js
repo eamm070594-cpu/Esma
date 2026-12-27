@@ -1,53 +1,22 @@
 /**
- * Simulador de hoja v2: DXF, foto, rectángulos a mano y acomodo automático.
+ * Simulador de hoja v2: DXF, foto, zoom, arrastre y acomodo sin traslapes.
  */
 (function () {
   "use strict";
 
   function esc(s) { return typeof escapeHTML === "function" ? escapeHTML(s) : String(s ?? ""); }
   function moneyN(n) { return typeof money === "function" ? money(n) : String(n); }
-  function mermaDe(desc) {
-    const m = typeof materialByDesc === "function" ? materialByDesc(desc) : null;
-    if (m && m.mermaPct != null && m.mermaPct !== "") return Number(m.mermaPct);
-    return null;
+
+  function ptsRotados(pts, w0, rot) {
+    if (!pts) return null;
+    if (!rot) return pts;
+    return pts.map(([x, y]) => [y, w0 - x]);
   }
 
-  function pathDe(p) {
-    if (p.pts && p.pts.length) {
-      const d = p.pts.map((pt, i) => (i ? "L" : "M") + pt[0] + " " + pt[1]).join(" ") + " Z";
-      const huecos = (p.huecos || []).map((h) => h.map((pt, i) => (i ? "L" : "M") + pt[0] + " " + pt[1]).join(" ") + " Z").join(" ");
-      return d + " " + huecos;
-    }
-    return null;
-  }
-
-  function dibujarHoja(sheet, W, H, idx, piezasCat) {
-    const escale = 520 / Math.max(W, H);
-    const colores = ["#2563eb", "#16a34a", "#d97706", "#7c3aed", "#dc2626", "#0891b2"];
-    const cuerpos = (sheet.piezas || []).map((p) => {
-      const c = colores[(p.color || 0) % colores.length];
-      const src = piezasCat && piezasCat[p.color];
-      const forma = pathDe(p) || (src && pathDe(src));
-      const label = esc(p.label || "") + (p.rot ? " ↻" : "");
-      if (p.img) {
-        return `<image href="${p.img}" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" preserveAspectRatio="none"/>
-          <text x="${p.x + p.w / 2}" y="${p.y + 4}" font-size="3.2" text-anchor="middle" fill="#0f172a">${Math.round(p.w)}×${Math.round(p.h)}</text>`;
-      }
-      if (forma) {
-        return `<g transform="translate(${p.x} ${p.y}) ${p.rot ? `translate(${p.w} 0) rotate(90)` : ""}">
-          <path d="${forma}" fill="${c}" fill-opacity=".28" stroke="${c}" stroke-width="0.6" fill-rule="evenodd"/>
-        </g>
-        <text x="${p.x + p.w / 2}" y="${p.y + p.h / 2}" font-size="3.4" text-anchor="middle" fill="${c}" font-weight="700">${label}</text>`;
-      }
-      return `<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="${c}" fill-opacity=".22" stroke="${c}" stroke-width="0.6"/>
-        <text x="${p.x + p.w / 2}" y="${p.y + p.h / 2}" font-size="3.4" text-anchor="middle" fill="${c}" font-weight="700">${label}</text>
-        <text x="${p.x + p.w / 2}" y="${p.y + p.h / 2 + 5}" font-size="3" text-anchor="middle" fill="${c}">${Math.round(p.w)}×${Math.round(p.h)} cm</text>`;
-    }).join("");
-    return `<div style="margin-bottom:10px;">
-      <div style="font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px;">Hoja ${idx + 1} · ${(sheet.piezas || []).length} pieza(s)</div>
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${Math.round(W * escale)}px;background:#f8fafc;border:2px solid #94a3b8;border-radius:4px;display:block;">
-        ${cuerpos}
-      </svg></div>`;
+  function pathLocal(pts, huecos, h) {
+    if (!pts || !pts.length) return "";
+    const flip = (arr) => arr.map((pt, i) => (i ? "L" : "M") + pt[0].toFixed(2) + " " + (h - pt[1]).toFixed(2)).join(" ") + " Z";
+    return flip(pts) + " " + (huecos || []).map(flip).join(" ");
   }
 
   function openNestSimV2(onAdd) {
@@ -56,169 +25,353 @@
     const st = {
       mat: mats[0] ? mats[0].desc : "",
       W: 122, H: 244, sep: 0.5, girar: true,
-      piezas: [{ label: "Pieza", w: 80, h: 40, qty: 1, areaCm2: 3200, forma: "rect" }],
-      vista: "auto",
-      manual: [],
+      merma: 10,
+      piezas: [],
+      layout: [],
+      unidadDxf: "",
+      dxfInfo: "",
       foto: null,
       fotoMsg: "",
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      sel: -1,
     };
-    const setMat = (d) => { st.mat = d; if (typeof _hojaDeMaterial === "function") { const h = _hojaDeMaterial(d); st.W = h.w; st.H = h.h; } };
+    const setMat = (d) => {
+      st.mat = d;
+      if (typeof _hojaDeMaterial === "function") { const h = _hojaDeMaterial(d); st.W = h.w; st.H = h.h; }
+      const m = typeof materialByDesc === "function" ? materialByDesc(d) : null;
+      if (m && m.mermaPct != null && m.mermaPct !== "") st.merma = Number(m.mermaPct);
+    };
     setMat(st.mat);
+
     const ov = document.createElement("div");
     ov.id = "_nestModal";
-    ov.style.cssText = "position:fixed;inset:0;background:rgba(2,6,23,.6);display:flex;align-items:center;justify-content:center;z-index:9999;padding:12px;";
+    ov.style.cssText = "position:fixed;inset:0;background:rgba(2,6,23,.6);display:flex;align-items:stretch;justify-content:center;z-index:9999;padding:8px;";
     document.body.appendChild(ov);
 
-    const calc = () => {
+    function acomodar() {
       const pz = st.piezas.filter((p) => p.w > 0 && p.h > 0 && p.qty > 0);
-      const r = st.vista === "mano" && st.manual.length
-        ? { hojas: [{ piezas: st.manual, usedY: Math.max(0, ...st.manual.map((p) => p.y + p.h)) }], imposibles: [], areaPiezas: st.manual.reduce((a, p) => a + (p.areaCm2 || p.w * p.h), 0) }
-        : EsmaNest.acomodarMaxRects(pz, st.W, st.H, st.sep, st.girar);
-      // pasar forma a las piezas acomodadas
-      r.hojas.forEach((h) => h.piezas.forEach((p) => {
-        const src = pz[p.color];
-        if (!src) return;
-        p.pts = src.pts; p.huecos = src.huecos; p.img = src.img; p.areaCm2 = src.areaCm2;
-        if (p.rot && src.pts) {
-          p.pts = src.pts.map(([x, y]) => [y, src.w - x]);
-          p.huecos = (src.huecos || []).map((hh) => hh.map(([x, y]) => [y, src.w - x]));
-        }
+      const r = EsmaNest.acomodarMaxRects(pz, st.W, st.H, st.sep, st.girar);
+      st.layout = [];
+      r.hojas.forEach((h, hi) => h.piezas.forEach((p) => {
+        const src = pz[p.src] || pz[p.color] || {};
+        st.layout.push({
+          hoja: hi, x: p.x, y: p.y, w: p.w, h: p.h, rot: !!p.rot,
+          label: p.label, color: p.color, src: p.src,
+          areaCm2: src.areaCm2 != null ? src.areaCm2 : p.w * p.h,
+          pts: ptsRotados(src.pts, src.w, !!p.rot),
+          huecos: (src.huecos || []).map((hh) => ptsRotados(hh, src.w, !!p.rot)),
+          img: src.img || null,
+          w0: src.w,
+        });
       }));
-      const m = typeof materialByDesc === "function" ? materialByDesc(st.mat) : null;
-      const precio = m ? Number(m.cost || 0) : 0;
-      const merma = mermaDe(st.mat);
-      const c = EsmaNest.cobroNuevo(r, st.W, st.H, merma);
-      return { r, precio, cobrar: c.cobrar, aprov: c.aprov, costo: c.cobrar * precio, m, c, merma, pz };
-    };
+      st.imposibles = r.imposibles || [];
+      st.hojasN = Math.max(1, r.hojas.length);
+    }
+
+    function resultadoActual() {
+      const hojas = [];
+      const n = Math.max(1, ...(st.layout.map((p) => p.hoja + 1)), 1);
+      for (let i = 0; i < n; i++) hojas.push({ piezas: st.layout.filter((p) => p.hoja === i), usedY: 0 });
+      hojas.forEach((h) => { h.usedY = h.piezas.reduce((a, p) => Math.max(a, p.y + p.h), 0); });
+      const areaPiezas = st.layout.reduce((a, p) => a + (p.areaCm2 || p.w * p.h), 0);
+      return { hojas, imposibles: st.imposibles || [], areaPiezas };
+    }
+
+    function choca(pieza, otras) {
+      const s = Number(st.sep) || 0;
+      if (pieza.x < -1e-6 || pieza.y < -1e-6 || pieza.x + pieza.w > st.W + 1e-6 || pieza.y + pieza.h > st.H + 1e-6) return true;
+      return otras.some((B) => pieza.x < B.x + B.w + s - 1e-6 && pieza.x + pieza.w + s > B.x + 1e-6 && pieza.y < B.y + B.h + s - 1e-6 && pieza.y + pieza.h + s > B.y + 1e-6);
+    }
 
     const render = () => {
-      const c = calc();
-      ov.innerHTML = `<div style="background:var(--card);border-radius:16px;width:1040px;max-width:100%;max-height:94vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3);">
-        <div style="display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--border);">
+      if (!st.layout.length && st.piezas.length) acomodar();
+      const r = resultadoActual();
+      const m = typeof materialByDesc === "function" ? materialByDesc(st.mat) : null;
+      const precio = m ? Number(m.cost || 0) : 0;
+      const c = EsmaNest.cobroNuevo(r, st.W, st.H, st.merma);
+      const costo = c.cobrar * precio;
+      const tras = EsmaNest.hayTraslape(r.hojas, st.sep);
+
+      ov.innerHTML = `<div style="background:var(--card);border-radius:16px;width:min(1280px,100%);height:min(96vh,100%);display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3);">
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border);">
           <div style="font-size:16px;font-weight:900;flex:1;">📐 Acomodo de hoja (v2)</div>
           <button class="btn small" id="_nsClose">✕</button>
         </div>
-        <div style="display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:16px;padding:14px 18px;overflow:auto;" class="quote-editor-grid">
-          <div>
-            <div class="field-label">Material (del catálogo)</div>
-            <div class="field" style="padding:0 10px;"><select id="_nsMat" style="background:transparent;border:none;width:100%;padding:9px 0;font-family:inherit;">
-              ${mats.map((m) => `<option ${m.desc === st.mat ? "selected" : ""}>${esc(m.desc)}</option>`).join("")}</select></div>
+        <div style="display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:12px;padding:10px 14px;overflow:hidden;flex:1;min-height:0;" class="quote-editor-grid">
+          <div style="overflow:auto;min-height:0;">
+            <div class="field-label">Material</div>
+            <div class="field" style="padding:0 10px;"><select id="_nsMat" style="background:transparent;border:none;width:100%;padding:8px 0;font-family:inherit;">
+              ${mats.map((mm) => `<option ${mm.desc === st.mat ? "selected" : ""}>${esc(mm.desc)}</option>`).join("")}</select></div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
               <div><div class="field-label">Hoja ancho (cm)</div><div class="field"><input id="_nsW" type="number" value="${st.W}"></div></div>
               <div><div class="field-label">Hoja largo (cm)</div><div class="field"><input id="_nsH" type="number" value="${st.H}"></div></div>
               <div><div class="field-label">Separación (cm)</div><div class="field"><input id="_nsSep" type="number" step="0.1" value="${st.sep}"></div></div>
-              <div><div class="field-label">Merma</div><div class="field" style="padding:9px 10px;">${c.merma == null ? '<span class="v2-falta">falta dato</span>' : c.merma + " %"}</div></div>
+              <div><div class="field-label">Merma (%)</div><div class="field"><input id="_nsMerma" type="number" step="0.1" value="${st.merma}"></div></div>
             </div>
+            <div style="font-size:11px;color:var(--muted);margin-top:4px;">Merma por defecto 10%, la misma del simulador anterior. Cámbiala aquí o en Catálogo.</div>
             <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-top:8px;"><input type="checkbox" id="_nsGirar" ${st.girar ? "checked" : ""}> Permitir girar</label>
 
-            <div class="field-label" style="margin-top:12px;">Piezas</div>
+            <div class="field-label" style="margin-top:10px;">Piezas</div>
             <table style="width:100%;font-size:12px;border-collapse:collapse;">
               <tr style="color:var(--muted);"><th align="left">Nombre</th><th>Ancho</th><th>Alto</th><th>Cant.</th><th></th></tr>
               ${st.piezas.map((p, i) => `<tr>
-                <td><input data-np="${i}" data-f="label" value="${escapeAttr(p.label || "")}" style="width:100%;background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:4px;"></td>
-                <td><input data-np="${i}" data-f="w" type="number" value="${p.w}" style="width:58px;"></td>
-                <td><input data-np="${i}" data-f="h" type="number" value="${p.h}" style="width:58px;"></td>
-                <td><input data-np="${i}" data-f="qty" type="number" value="${p.qty}" style="width:44px;"></td>
+                <td><input data-np="${i}" data-f="label" value="${escapeAttr(p.label || "")}" style="width:100%;"></td>
+                <td><input data-np="${i}" data-f="w" type="number" value="${p.w}" style="width:54px;"></td>
+                <td><input data-np="${i}" data-f="h" type="number" value="${p.h}" style="width:54px;"></td>
+                <td><input data-np="${i}" data-f="qty" type="number" value="${p.qty}" style="width:42px;"></td>
                 <td><button class="btn small danger" data-npdel="${i}">✕</button></td></tr>
-                <tr><td colspan="5" style="font-size:11px;color:var(--muted);padding-bottom:4px;">${p.forma === "dxf" ? "DXF" : p.forma === "foto" ? "Silueta" : "Rectángulo"} · área ${Math.round(p.areaCm2 || p.w * p.h)} cm² · caja ${p.w}×${p.h} cm</td></tr>`).join("")}
+                <tr><td colspan="5" style="font-size:11px;color:var(--muted);">${esc(p.medida || ((p.forma || "rect") + " · " + p.w + "×" + p.h + " cm · área " + Math.round(p.areaCm2 || p.w * p.h) + " cm²"))}</td></tr>`).join("") || `<tr><td colspan="5" style="color:var(--muted);">Sin piezas. Agrega un rectángulo, un DXF o una foto.</td></tr>`}
             </table>
             <button class="btn small" id="_nsAdd" style="margin-top:6px;">＋ Rectángulo</button>
+            <button class="btn small primary" id="_nsNest" style="margin-top:6px;">Acomodar solo</button>
 
-            <div class="field-label" style="margin-top:12px;">Importar DXF</div>
+            <div class="field-label" style="margin-top:10px;">Importar DXF</div>
             <input type="file" id="_nsDxf" accept=".dxf" style="font-size:12px;">
-            <div style="font-size:11px;color:var(--muted);">Lee la forma real. Si el DXF no trae unidades, se toman milímetros.</div>
-
-            <div class="field-label" style="margin-top:12px;">Foto del cliente</div>
-            <input type="file" id="_nsFoto" accept="image/*" style="font-size:12px;">
-            <div id="_nsFotoBox" style="margin-top:6px;"></div>
-            <div style="font-size:11px;color:var(--muted);">${esc(st.fotoMsg || "Sube la foto, da clic sobre la pieza y escribe el ancho real en cm.")}</div>
-
-            <div style="display:flex;gap:6px;margin-top:12px;">
-              <button class="btn small ${st.vista === "auto" ? "primary" : ""}" id="_nsAuto">Acomodar solo</button>
-              <button class="btn small ${st.vista === "mano" ? "primary" : ""}" id="_nsMano">A mano</button>
+            <div style="display:flex;gap:6px;align-items:center;margin-top:4px;font-size:12px;">Unidad
+              <select id="_nsUnidad"><option value="">La del archivo</option><option value="mm" ${st.unidadDxf === "mm" ? "selected" : ""}>mm</option><option value="cm" ${st.unidadDxf === "cm" ? "selected" : ""}>cm</option><option value="in" ${st.unidadDxf === "in" ? "selected" : ""}>pulgadas</option></select>
             </div>
-            <div class="kpi-box" style="padding:12px;margin-top:12px;">
-              <div class="kl">Recomendado a cobrar</div>
+            <div style="font-size:11px;color:var(--muted);">${esc(st.dxfInfo || "Si el DXF no trae unidades, se leen milímetros. Revisa las medidas de cada pieza.")}</div>
+
+            <div class="field-label" style="margin-top:10px;">Foto del cliente</div>
+            <input type="file" id="_nsFoto" accept="image/*" style="font-size:12px;">
+            <div id="_nsFotoBox"></div>
+            <div style="font-size:11px;color:var(--muted);">${esc(st.fotoMsg || "Sube la foto, da clic sobre la pieza y escribe el ancho real.")}</div>
+
+            <div class="kpi-box" style="padding:10px;margin-top:10px;">
+              <div class="kl">Área de piezas</div><div>${Math.round(c.areaPiezas || 0)} cm² · aprovechamiento real ${c.aprov}%</div>
+              <div class="kl" style="margin-top:6px;">Recomendado a cobrar</div>
               <div class="kv" style="font-size:22px;color:var(--accent);">${c.cobrar} hoja</div>
-              <div style="font-size:12px;color:var(--muted);margin-top:4px;">${esc(c.c.explicacion)}</div>
+              <div style="font-size:12px;color:var(--muted);margin-top:4px;">${esc(c.explicacion)}</div>
+              ${tras ? `<div style="color:var(--red);font-weight:800;margin-top:6px;">Hay piezas encimadas. Pulsa Acomodar solo.</div>` : `<div style="color:var(--green);font-size:12px;margin-top:6px;">Sin traslapes. Separación ${st.sep} cm.</div>`}
             </div>
           </div>
-          <div>
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;">
-              <div class="kpi-box" style="padding:8px 10px;"><div class="kl">Hojas usadas</div><div class="kv">${c.c.completas}</div></div>
-              <div class="kpi-box" style="padding:8px 10px;"><div class="kl">Aprovechamiento</div><div class="kv">${c.aprov}%</div></div>
-              <div class="kpi-box" style="padding:8px 10px;"><div class="kl">Costo material</div><div class="kv" style="color:var(--accent);">$${moneyN(c.costo)}</div></div>
+          <div style="display:flex;flex-direction:column;min-width:0;min-height:0;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
+              <button class="btn small" id="_nsZm">−</button>
+              <button class="btn small" id="_nsZp">+</button>
+              <button class="btn small" id="_nsZf">Ajustar</button>
+              <button class="btn small" id="_nsRot">Girar 90°</button>
+              <span style="font-size:12px;color:var(--muted);">Rueda o pellizco: zoom. Arrastra el fondo: mover vista. Arrastra una pieza: acomodarla a mano.</span>
             </div>
-            ${c.r.imposibles && c.r.imposibles.length ? `<div style="color:var(--red);font-size:12px;font-weight:700;">⚠️ ${c.r.imposibles.length} pieza(s) no caben.</div>` : ""}
-            <div id="_nsVista" style="max-height:56vh;overflow:auto;">
-              ${st.vista === "mano" ? `<canvas id="_nsCanvas" width="488" height="976" style="width:100%;max-width:360px;background:#f8fafc;border:2px solid #94a3b8;border-radius:4px;touch-action:none;"></canvas>
-                <div style="font-size:11px;color:var(--muted);margin-top:6px;">Arrastra para crear. Clic en una pieza para moverla. Esquina para cambiar tamaño. Botón Girar 90°.</div>
-                <button class="btn small" id="_nsRot" style="margin-top:6px;">Girar 90°</button>`
-                : (c.r.hojas.map((s, i) => dibujarHoja(s, st.W, st.H, i, c.pz)).join("") || `<div style="color:var(--muted);">Agrega piezas.</div>`)}
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px;">
+              <div class="kpi-box" style="padding:8px;"><div class="kl">Hojas usadas</div><div class="kv">${c.completas}</div></div>
+              <div class="kpi-box" style="padding:8px;"><div class="kl">Aprovechamiento real</div><div class="kv">${c.aprov}%</div></div>
+              <div class="kpi-box" style="padding:8px;"><div class="kl">Costo material</div><div class="kv" style="color:var(--accent);">$${moneyN(costo)}</div></div>
+            </div>
+            ${(st.imposibles || []).length ? `<div style="color:var(--red);font-size:12px;font-weight:700;">⚠️ ${st.imposibles.length} pieza(s) no caben en la hoja.</div>` : ""}
+            <div id="_nsVista" style="flex:1;min-height:280px;overflow:hidden;background:#e2e8f0;border-radius:8px;position:relative;">
+              <canvas id="_nsCanvas" style="width:100%;height:100%;display:block;touch-action:none;cursor:grab;"></canvas>
             </div>
           </div>
         </div>
-        <div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--border);">
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--border);">
           <button class="btn" id="_nsCancel">Cerrar</button>
-          <button class="btn primary" id="_nsOk" ${!c.m || !c.cobrar ? "disabled" : ""}>Agregar · ${c.cobrar} hoja = $${moneyN(c.costo)}</button>
+          <button class="btn primary" id="_nsOk" ${!m || !c.cobrar || tras ? "disabled" : ""}>Agregar · ${c.cobrar} hoja = $${moneyN(costo)}</button>
         </div>
       </div>`;
 
       const $n = (id) => document.getElementById(id);
       $n("_nsClose").onclick = $n("_nsCancel").onclick = () => ov.remove();
-      $n("_nsMat").onchange = (e) => { setMat(e.target.value); render(); };
-      [["_nsW", "W"], ["_nsH", "H"], ["_nsSep", "sep"]].forEach(([id, k]) => { $n(id).onchange = (e) => { st[k] = Number(e.target.value || 0); render(); }; });
-      $n("_nsGirar").onchange = (e) => { st.girar = e.target.checked; render(); };
+      $n("_nsMat").onchange = (e) => { setMat(e.target.value); acomodar(); render(); };
+      [["_nsW", "W"], ["_nsH", "H"], ["_nsSep", "sep"], ["_nsMerma", "merma"]].forEach(([id, k]) => {
+        $n(id).onchange = (e) => { st[k] = Number(e.target.value || 0); acomodar(); render(); };
+      });
+      $n("_nsGirar").onchange = (e) => { st.girar = e.target.checked; acomodar(); render(); };
       ov.querySelectorAll("[data-np]").forEach((el) => el.onchange = () => {
         const p = st.piezas[Number(el.dataset.np)];
         const f = el.dataset.f;
         p[f] = f === "label" ? el.value : Number(el.value || 0);
-        if (f === "w" || f === "h") p.areaCm2 = p.forma === "rect" || !p.forma ? p.w * p.h : p.areaCm2;
-        render();
+        if ((f === "w" || f === "h") && (!p.forma || p.forma === "rect")) p.areaCm2 = p.w * p.h;
+        acomodar(); render();
       });
-      ov.querySelectorAll("[data-npdel]").forEach((b) => b.onclick = () => { st.piezas.splice(Number(b.dataset.npdel), 1); render(); });
-      $n("_nsAdd").onclick = () => { st.piezas.push({ label: "Pieza", w: 20, h: 20, qty: 1, areaCm2: 400, forma: "rect" }); render(); };
-      $n("_nsAuto").onclick = () => { st.vista = "auto"; render(); };
-      $n("_nsMano").onclick = () => { st.vista = "mano"; if (!st.manual.length) st.manual = []; render(); setTimeout(bindCanvas, 0); };
+      ov.querySelectorAll("[data-npdel]").forEach((b) => b.onclick = () => { st.piezas.splice(Number(b.dataset.npdel), 1); acomodar(); render(); });
+      $n("_nsAdd").onclick = () => { st.piezas.push({ label: "Rectángulo", w: 20, h: 20, qty: 1, areaCm2: 400, forma: "rect" }); acomodar(); render(); };
+      $n("_nsNest").onclick = () => { acomodar(); render(); };
+      $n("_nsUnidad").onchange = (e) => { st.unidadDxf = e.target.value; };
       $n("_nsDxf").onchange = async (e) => {
         const f = e.target.files[0]; if (!f) return;
         try {
-          const r = EsmaDxf.piezasDesdeDXF(await f.text(), f.name.replace(/\.dxf$/i, ""));
-          r.piezas.forEach((p) => st.piezas.push(p));
-          st.vista = "auto";
-          render();
+          const r = EsmaDxf.piezasDesdeDXF(await f.text(), f.name.replace(/\.dxf$/i, ""), st.unidadDxf || undefined);
+          r.piezas.forEach((p) => {
+            p.medida = `Leído: ${p.w} × ${p.h} cm · área ${p.areaCm2} cm² · unidad ${r.unidad}`;
+            st.piezas.push(p);
+          });
+          st.dxfInfo = `${f.name}: ${r.piezas.length} pieza(s), unidad ${r.unidad}. Revisa ancho × alto.`;
+          acomodar(); render();
         } catch (err) { alert(err.message || "No se pudo leer el DXF"); }
       };
       $n("_nsFoto").onchange = (e) => {
         const f = e.target.files[0]; if (!f) return;
         const img = new Image();
-        img.onload = () => { st.foto = img; st.fotoMsg = "Cargando recorte… da clic sobre la pieza."; render(); setTimeout(() => pintarFoto(img), 0); };
+        img.onload = () => { st.foto = img; st.fotoMsg = "Da clic sobre la pieza."; render(); };
         img.src = URL.createObjectURL(f);
       };
-      if (st.foto) setTimeout(() => pintarFoto(st.foto), 0);
-      if (st.vista === "mano") setTimeout(bindCanvas, 0);
+      $n("_nsZm").onclick = () => { st.zoom = Math.max(0.4, st.zoom / 1.2); dibujar(); };
+      $n("_nsZp").onclick = () => { st.zoom = Math.min(8, st.zoom * 1.2); dibujar(); };
+      $n("_nsZf").onclick = () => { st.zoom = 1; st.panX = 0; st.panY = 0; dibujar(); };
+      $n("_nsRot").onclick = () => {
+        if (st.sel < 0 || !st.layout[st.sel]) return;
+        const p = st.layout[st.sel];
+        const prev = { w: p.w, h: p.h, rot: p.rot, pts: p.pts, huecos: p.huecos };
+        const nw = p.h, nh = p.w;
+        p.w = nw; p.h = nh; p.rot = !p.rot;
+        p.pts = ptsRotados(p.pts, prev.w, true);
+        p.huecos = (p.huecos || []).map((hh) => ptsRotados(hh, prev.w, true));
+        const otras = st.layout.filter((q, i) => i !== st.sel && q.hoja === p.hoja);
+        if (choca(p, otras)) { Object.assign(p, prev); alert("Así se encima con otra pieza."); }
+        render();
+      };
       $n("_nsOk").onclick = () => {
         const resumen = st.piezas.filter((p) => p.w && p.h && p.qty).map((p) => `${p.qty}× ${p.w}×${p.h}`).join(", ");
-        onAdd({ id: uid(), matPick: st.mat, desc: `${st.mat} · piezas: ${resumen} cm`, qty: c.cobrar, unitPrice: c.precio,
-          nest: { W: st.W, H: st.H, sep: st.sep, merma: c.merma, modo: "recomendado", piezas: st.piezas, resumen } });
+        onAdd({ id: uid(), matPick: st.mat, desc: `${st.mat} · piezas: ${resumen} cm`, qty: c.cobrar, unitPrice: precio,
+          nest: { W: st.W, H: st.H, sep: st.sep, merma: st.merma, modo: "recomendado", piezas: st.piezas, resumen } });
         ov.remove();
-        if (typeof _showSaveToast === "function") _showSaveToast(`📐 Agregado: ${c.cobrar} hoja de ${st.mat}`, "success");
       };
+      if (st.foto) pintarFoto(st.foto);
+      requestAnimationFrame(() => { ajustarCanvas(); dibujar(); bindCanvas(); });
     };
+
+    let vista = { escala: 1, ox: 0, oy: 0 };
+    function ajustarCanvas() {
+      const cv = document.getElementById("_nsCanvas");
+      const box = document.getElementById("_nsVista");
+      if (!cv || !box) return;
+      cv.width = Math.max(320, box.clientWidth);
+      cv.height = Math.max(280, box.clientHeight);
+    }
+    function dibujar() {
+      const cv = document.getElementById("_nsCanvas");
+      if (!cv) return;
+      const ctx = cv.getContext("2d");
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.fillStyle = "#e2e8f0"; ctx.fillRect(0, 0, cv.width, cv.height);
+      const hojas = Math.max(1, st.hojasN || 1);
+      const margen = 16;
+      const escala0 = Math.min((cv.width - margen * 2) / st.W, (cv.height - margen * 2) / (st.H * hojas + 12 * (hojas - 1)));
+      const escala = escala0 * st.zoom;
+      const ox = (cv.width - st.W * escala) / 2 + st.panX;
+      let oy = margen + st.panY;
+      vista = { escala, ox, oy };
+      const colores = ["#2563eb", "#16a34a", "#d97706", "#7c3aed", "#dc2626", "#0891b2"];
+      for (let hi = 0; hi < hojas; hi++) {
+        ctx.fillStyle = "#fff";
+        ctx.strokeStyle = "#64748b";
+        ctx.lineWidth = 2;
+        ctx.fillRect(ox, oy, st.W * escala, st.H * escala);
+        ctx.strokeRect(ox, oy, st.W * escala, st.H * escala);
+        st.layout.filter((p) => p.hoja === hi).forEach((p) => {
+          const idx = st.layout.indexOf(p);
+          const x = ox + p.x * escala, y = oy + p.y * escala, w = p.w * escala, h = p.h * escala;
+          ctx.save();
+          ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+          if (p.img) {
+            const im = imagenCache(p.img);
+            if (im && im.complete) ctx.drawImage(im, x, y, w, h);
+          } else if (p.pts && p.pts.length) {
+            ctx.fillStyle = colores[(p.color || 0) % colores.length] + "55";
+            ctx.strokeStyle = colores[(p.color || 0) % colores.length];
+            ctx.beginPath();
+            p.pts.forEach((pt, i) => {
+              const px = x + pt[0] * escala, py = y + (p.h - pt[1]) * escala;
+              if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+            });
+            ctx.closePath(); ctx.fill(); ctx.stroke();
+          } else {
+            ctx.fillStyle = colores[(p.color || 0) % colores.length] + "44";
+            ctx.fillRect(x, y, w, h);
+            ctx.strokeStyle = colores[(p.color || 0) % colores.length];
+            ctx.strokeRect(x, y, w, h);
+          }
+          ctx.restore();
+          if (idx === st.sel) { ctx.strokeStyle = "#0f766e"; ctx.lineWidth = 3; ctx.strokeRect(x, y, w, h); }
+          ctx.fillStyle = "#0f172a";
+          ctx.font = "12px sans-serif";
+          ctx.fillText((p.label || "") + " " + Math.round(p.w) + "×" + Math.round(p.h) + " cm", x + 4, y + 14);
+        });
+        oy += st.H * escala + 12;
+      }
+    }
+    const imgs = {};
+    function imagenCache(src) {
+      if (!imgs[src]) { const im = new Image(); im.onload = () => dibujar(); im.src = src; imgs[src] = im; }
+      return imgs[src];
+    }
+
+    function bindCanvas() {
+      const cv = document.getElementById("_nsCanvas");
+      if (!cv) return;
+      let modo = null, last = null, pieza0 = null;
+      const hojaEn = (mx, my) => {
+        const hojas = Math.max(1, st.hojasN || 1);
+        for (let hi = 0; hi < hojas; hi++) {
+          const oy = vista.oy + hi * (st.H * vista.escala + 12);
+          if (my >= oy && my <= oy + st.H * vista.escala && mx >= vista.ox && mx <= vista.ox + st.W * vista.escala) {
+            return { hi, x: (mx - vista.ox) / vista.escala, y: (my - oy) / vista.escala };
+          }
+        }
+        return null;
+      };
+      cv.onwheel = (ev) => {
+        ev.preventDefault();
+        st.zoom = Math.max(0.4, Math.min(8, st.zoom * (ev.deltaY < 0 ? 1.1 : 0.9)));
+        dibujar();
+      };
+      cv.onpointerdown = (ev) => {
+        cv.setPointerCapture(ev.pointerId);
+        const rect = cv.getBoundingClientRect();
+        const mx = (ev.clientX - rect.left) * (cv.width / rect.width);
+        const my = (ev.clientY - rect.top) * (cv.height / rect.height);
+        const hit = hojaEn(mx, my);
+        st.sel = -1;
+        if (hit) {
+          for (let i = st.layout.length - 1; i >= 0; i--) {
+            const p = st.layout[i];
+            if (p.hoja === hit.hi && hit.x >= p.x && hit.x <= p.x + p.w && hit.y >= p.y && hit.y <= p.y + p.h) {
+              st.sel = i; modo = "pieza"; pieza0 = { x: p.x, y: p.y, hx: hit.x, hy: hit.y }; break;
+            }
+          }
+        }
+        if (st.sel < 0) { modo = "pan"; last = { x: ev.clientX, y: ev.clientY }; }
+        dibujar();
+      };
+      cv.onpointermove = (ev) => {
+        if (!modo) return;
+        if (modo === "pan" && last) {
+          st.panX += ev.clientX - last.x; st.panY += ev.clientY - last.y;
+          last = { x: ev.clientX, y: ev.clientY }; dibujar(); return;
+        }
+        if (modo === "pieza" && st.sel >= 0 && pieza0) {
+          const rect = cv.getBoundingClientRect();
+          const mx = (ev.clientX - rect.left) * (cv.width / rect.width);
+          const my = (ev.clientY - rect.top) * (cv.height / rect.height);
+          const p = st.layout[st.sel];
+          const hit = hojaEn(mx, my);
+          if (!hit || hit.hi !== p.hoja) return;
+          const nx = pieza0.x + (hit.x - pieza0.hx);
+          const ny = pieza0.y + (hit.y - pieza0.hy);
+          const prueba = { ...p, x: nx, y: ny };
+          const otras = st.layout.filter((q, i) => i !== st.sel && q.hoja === p.hoja);
+          if (!choca(prueba, otras)) { p.x = nx; p.y = ny; }
+          dibujar();
+        }
+      };
+      cv.onpointerup = () => { modo = null; pieza0 = null; };
+    }
 
     function pintarFoto(img) {
       const box = document.getElementById("_nsFotoBox");
       if (!box) return;
-      box.innerHTML = `<canvas id="_nsFotoCv" style="width:100%;max-width:280px;border:1px solid var(--border);border-radius:8px;cursor:crosshair;"></canvas>
+      box.innerHTML = `<canvas id="_nsFotoCv" style="width:100%;max-width:260px;border:1px solid var(--border);border-radius:8px;cursor:crosshair;"></canvas>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center;">
           <button class="btn small" id="_nsFondo">Fondo plano</button>
-          <label style="font-size:12px;">Ancho real (cm) <input id="_nsAnchoFoto" type="number" value="40" style="width:70px;"></label>
+          <label style="font-size:12px;">Ancho (cm) <input id="_nsAnchoFoto" type="number" value="40" style="width:64px;"></label>
+          <label style="font-size:12px;">Cant. <input id="_nsCantFoto" type="number" value="1" style="width:48px;"></label>
           <button class="btn small primary" id="_nsUsarFoto" disabled>Usar silueta</button>
-        </div>
-        <div id="_nsPrev" style="margin-top:6px;"></div>`;
+        </div><div id="_nsPrev"></div>`;
       const cv = document.getElementById("_nsFotoCv");
-      const max = 280;
-      const escale = Math.min(1, max / img.width);
+      const escale = Math.min(1, 260 / img.width);
       cv.width = Math.round(img.width * escale);
       cv.height = Math.round(img.height * escale);
       cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
@@ -227,105 +380,36 @@
         ultimo = rec;
         const prev = document.getElementById("_nsPrev");
         prev.innerHTML = "";
-        rec.canvas.style.width = "140px";
+        rec.canvas.style.width = "120px";
         rec.canvas.style.background = "repeating-conic-gradient(#e2e8f0 0% 25%, #fff 0% 50%) 50% / 12px 12px";
         prev.appendChild(rec.canvas);
         document.getElementById("_nsUsarFoto").disabled = false;
-        st.fotoMsg = "Silueta lista. Revisa el borde y pon el ancho real.";
+        st.fotoMsg = "Silueta lista. Pon ancho y cantidad, luego Usar silueta.";
       };
       cv.onclick = async (ev) => {
         const rect = cv.getBoundingClientRect();
-        const nx = (ev.clientX - rect.left) / rect.width;
-        const ny = (ev.clientY - rect.top) / rect.height;
-        st.fotoMsg = "Recortando…";
-        try { mostrar(await EsmaCutout.recortarClic(img, nx, ny)); }
+        try { mostrar(await EsmaCutout.recortarClic(img, (ev.clientX - rect.left) / rect.width, (ev.clientY - rect.top) / rect.height)); }
         catch (err) {
-          try { mostrar(EsmaCutout.recortarFondoPlano(img)); st.fotoMsg = "La IA no cargó o no recortó. Se usó fondo plano."; }
+          try { mostrar(EsmaCutout.recortarFondoPlano(img)); st.fotoMsg = "Se usó fondo plano."; }
           catch (e2) { st.fotoMsg = err.message || "No se pudo recortar."; }
-          render();
-          setTimeout(() => pintarFoto(img), 0);
         }
       };
-      document.getElementById("_nsFondo").onclick = () => {
-        try { mostrar(EsmaCutout.recortarFondoPlano(img)); }
-        catch (err) { alert(err.message); }
-      };
+      document.getElementById("_nsFondo").onclick = () => { try { mostrar(EsmaCutout.recortarFondoPlano(img)); } catch (err) { alert(err.message); } };
       document.getElementById("_nsUsarFoto").onclick = () => {
-        if (!ultimo) return;
+        if (!ultimo) { alert("Primero recorta la silueta."); return; }
         const ancho = Number(document.getElementById("_nsAnchoFoto").value || 0);
+        const cant = Math.max(1, Number(document.getElementById("_nsCantFoto").value || 1));
         if (!(ancho > 0)) { alert("Escribe el ancho real en cm."); return; }
         const med = EsmaCutout.medidas(ultimo, ancho);
         st.piezas.push({
-          label: "Foto", w: med.w, h: med.h, qty: 1, areaCm2: med.areaCm2, forma: "foto",
+          label: "Silueta", w: med.w, h: med.h, qty: cant, areaCm2: med.areaCm2, forma: "foto",
           img: ultimo.canvas.toDataURL("image/png"),
+          medida: `Silueta ${med.w} × ${med.h} cm · área ${med.areaCm2} cm² · ${cant} copia(s)`,
         });
-        st.vista = "auto";
+        st.fotoMsg = "Silueta agregada a la hoja.";
+        acomodar();
         render();
       };
-    }
-
-    let sel = -1;
-    function bindCanvas() {
-      const cv = document.getElementById("_nsCanvas");
-      if (!cv) return;
-      const ctx = cv.getContext("2d");
-      const sx = cv.width / st.W, sy = cv.height / st.H;
-      const dib = () => {
-        ctx.clearRect(0, 0, cv.width, cv.height);
-        ctx.fillStyle = "#f8fafc"; ctx.fillRect(0, 0, cv.width, cv.height);
-        st.manual.forEach((p, i) => {
-          ctx.fillStyle = i === sel ? "rgba(13,148,136,.35)" : "rgba(37,99,235,.25)";
-          ctx.strokeStyle = i === sel ? "#0f766e" : "#2563eb";
-          ctx.lineWidth = 2;
-          ctx.fillRect(p.x * sx, p.y * sy, p.w * sx, p.h * sy);
-          ctx.strokeRect(p.x * sx, p.y * sy, p.w * sx, p.h * sy);
-          ctx.fillStyle = "#0f172a";
-          ctx.font = "12px sans-serif";
-          ctx.fillText(Math.round(p.w) + "×" + Math.round(p.h) + " cm", p.x * sx + 4, p.y * sy + 14);
-          if (i === sel) {
-            ctx.fillStyle = "#0f766e";
-            ctx.fillRect((p.x + p.w) * sx - 8, (p.y + p.h) * sy - 8, 10, 10);
-          }
-        });
-      };
-      const pos = (ev) => {
-        const r = cv.getBoundingClientRect();
-        return { x: (ev.clientX - r.left) / r.width * st.W, y: (ev.clientY - r.top) / r.height * st.H };
-      };
-      let modo = null, ox = 0, oy = 0, start = null;
-      cv.onpointerdown = (ev) => {
-        cv.setPointerCapture(ev.pointerId);
-        const p = pos(ev);
-        sel = -1;
-        for (let i = st.manual.length - 1; i >= 0; i--) {
-          const q = st.manual[i];
-          if (p.x >= q.x + q.w - 3 && p.x <= q.x + q.w + 1 && p.y >= q.y + q.h - 3 && p.y <= q.y + q.h + 1) { sel = i; modo = "resize"; break; }
-          if (p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h) { sel = i; modo = "move"; ox = p.x - q.x; oy = p.y - q.y; break; }
-        }
-        if (sel < 0) { modo = "new"; start = p; st.manual.push({ label: "Mano", x: p.x, y: p.y, w: 1, h: 1, areaCm2: 1, forma: "rect", color: st.manual.length }); sel = st.manual.length - 1; }
-        dib();
-      };
-      cv.onpointermove = (ev) => {
-        if (!modo) return;
-        const p = pos(ev);
-        const q = st.manual[sel];
-        if (!q) return;
-        if (modo === "move") { q.x = Math.max(0, Math.min(st.W - q.w, p.x - ox)); q.y = Math.max(0, Math.min(st.H - q.h, p.y - oy)); }
-        if (modo === "resize") { q.w = Math.max(1, Math.min(st.W - q.x, p.x - q.x)); q.h = Math.max(1, Math.min(st.H - q.y, p.y - q.y)); q.areaCm2 = q.w * q.h; }
-        if (modo === "new") { q.w = Math.max(1, p.x - start.x); q.h = Math.max(1, p.y - start.y); q.areaCm2 = q.w * q.h; }
-        dib();
-      };
-      cv.onpointerup = () => { modo = null; render(); setTimeout(bindCanvas, 0); };
-      const rot = document.getElementById("_nsRot");
-      if (rot) rot.onclick = () => {
-        if (sel < 0 || !st.manual[sel]) return;
-        const q = st.manual[sel];
-        const t = q.w; q.w = q.h; q.h = t; q.rot = !q.rot;
-        if (q.x + q.w > st.W) q.x = Math.max(0, st.W - q.w);
-        if (q.y + q.h > st.H) q.y = Math.max(0, st.H - q.h);
-        render(); setTimeout(bindCanvas, 0);
-      };
-      dib();
     }
 
     render();

@@ -135,6 +135,29 @@ assert(dxfPiezas.unidad === "mm", "INSUNITS 4 debe leerse como mm");
 assert(dxfPiezas.piezas.length === 2, "el DXF de prueba debe dar 2 piezas");
 assert(Math.abs(dxfPiezas.piezas[0].w - 20) < 0.2 && Math.abs(dxfPiezas.piezas[0].h - 8) < 0.2, "rectángulo 200×80 mm = 20×8 cm");
 assert(dxfPiezas.piezas[1].w > 4.5 && dxfPiezas.piezas[1].w < 5.5, "círculo radio 25 mm ≈ 5 cm de caja");
+const dxfCm = dxf.piezasDesdeDXF(dxfTxt, "prueba", "cm");
+assert(Math.abs(dxfCm.piezas[0].w - 200) < 1, "si se fuerza cm, 200 unidades = 200 cm");
+
+const varias = [
+  { label: "a", w: 34, h: 57, qty: 1 },
+  { label: "b", w: 25, h: 62, qty: 1 },
+  { label: "c", w: 30, h: 144, qty: 1 },
+  { label: "d", w: 63, h: 89, qty: 1 },
+  { label: "e", w: 98, h: 57, qty: 1 },
+  { label: "sil", w: 40, h: 34, qty: 2 },
+];
+const nestVarias = nest.acomodarMaxRects(varias, HOJA.W, HOJA.H, HOJA.sep, true);
+assert(!nest.hayTraslape(nestVarias.hojas, HOJA.sep), "el acomodo no debe traslapar piezas ni saltarse la separación");
+nestVarias.hojas.forEach((h) => h.piezas.forEach((p) => {
+  assert(p.x >= -1e-6 && p.y >= -1e-6 && p.x + p.w <= HOJA.W + 1e-6 && p.y + p.h <= HOJA.H + 1e-6, "pieza fuera de la hoja");
+}));
+const cobroVarias = nest.cobroNuevo(nestVarias, HOJA.W, HOJA.H, 10);
+console.log("Varias piezas + 2 siluetas: hojas", nestVarias.hojas.length, "traslape", nest.hayTraslape(nestVarias.hojas, HOJA.sep), "aprov", cobroVarias.aprov + "%", "cobra", cobroVarias.cobrar);
+assert(cobroVarias.cobrar + 1e-9 >= cobroVarias.aprov / 100, "el cobro no puede ser menor que el área de las piezas");
+assert(cobroVarias.explicacion.indexOf("Aprovechamiento real") >= 0, "el cobro debe explicar el aprovechamiento real");
+
+const dxfNest = nest.acomodarMaxRects(dxfPiezas.piezas, HOJA.W, HOJA.H, HOJA.sep, true);
+assert(!nest.hayTraslape(dxfNest.hojas, HOJA.sep), "las piezas DXF no deben traslaparse");
 
 console.log("");
 console.log(process.exitCode ? "Hubo fallos." : "Todas las comprobaciones de geometría, costo y DXF pasaron.");
