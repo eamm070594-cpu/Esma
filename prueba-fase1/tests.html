@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Pruebas · Fase 1 pegar mensaje</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230d9488'/></svg>"/>
+  <link rel="stylesheet" href="css/styles.css"/>
+  <style>
+    .ok { color: #15803d; font-weight: 700; }
+    .fail { color: #b91c1c; font-weight: 700; }
+    .result { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-top: 10px; }
+    pre { white-space: pre-wrap; font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="banner">VERSIÓN DE PRUEBA — datos de ejemplo</div>
+  <div class="app">
+    <div class="top">
+      <div class="brand">
+        <div class="logo">E</div>
+        <div>
+          <h1>Pruebas del parser</h1>
+          <p>10 mensajes de ejemplo en español</p>
+        </div>
+      </div>
+      <a href="index.html">Volver a Cotizar</a>
+    </div>
+    <section class="card">
+      <h2 id="summary">Corriendo pruebas…</h2>
+      <p class="lead">Cada mensaje se parsea con fecha fija 10 de enero de 2026 para que el año no dependa del día de hoy.</p>
+      <div id="results"></div>
+    </section>
+  </div>
+  <script src="js/brand-config.js"></script>
+  <script src="js/price-table.js"></script>
+  <script src="js/parser.js"></script>
+  <script src="js/quote.js"></script>
+  <script src="js/samples.js"></script>
+  <script>
+    const results = window.ESMA_SAMPLES.runAll(window.ESMA_PARSER);
+    const passed = results.filter(function (r) { return r.ok; }).length;
+    document.getElementById("summary").textContent =
+      passed + " de " + results.length + " mensajes pasaron";
+    document.getElementById("results").innerHTML = results.map(function (r) {
+      return '<div class="result"><div class="' + (r.ok ? "ok" : "fail") + '">' +
+        (r.ok ? "OK" : "FALLÓ") + " · " + r.title + "</div>" +
+        (r.ok ? "" : "<pre>" + r.failures.join("\n") + "</pre>") +
+        "<pre>" + JSON.stringify(r.parsed, null, 2) + "</pre></div>";
+    }).join("");
+  </script>
+</body>
+</html>

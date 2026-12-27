@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>ESMA Industrial · Cotizar (prueba)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230d9488'/><text x='16' y='22' text-anchor='middle' fill='white' font-size='16' font-family='sans-serif' font-weight='700'>E</text></svg>"/>
+  <link rel="stylesheet" href="css/styles.css"/>
+</head>
+<body>
+  <div class="banner" id="banner">VERSIÓN DE PRUEBA — datos de ejemplo</div>
+  <div class="app">
+    <div class="top">
+      <div class="brand">
+        <div class="logo" id="logoMark">E</div>
+        <div>
+          <h1 id="brandName">ESMA Industrial</h1>
+          <p id="brandTag">Cotizar desde un mensaje de WhatsApp</p>
+        </div>
+      </div>
+      <a href="tests.html">Ver pruebas</a>
+    </div>
+
+    <div class="steps no-print">
+      <div class="step" id="ind1"><div class="n">1</div><div><strong>Pegar mensaje</strong><span>WhatsApp del cliente</span></div></div>
+      <div class="step" id="ind2"><div class="n">2</div><div><strong>Revisar borrador</strong><span>Todo se puede editar</span></div></div>
+      <div class="step" id="ind3"><div class="n">3</div><div><strong>PDF / WhatsApp</strong><span>Nada se envía solo</span></div></div>
+    </div>
+
+    <section class="card" id="step1">
+      <h2>Pega el mensaje del cliente</h2>
+      <p class="lead">El prototipo lee el texto con reglas en español y arma un borrador. No usa Firebase ni precios reales.</p>
+      <textarea id="messageInput" placeholder="Ej. Hola buenas, quiero 50 cake toppers de 15 cm para boda de Ana y Luis para el 14 de febrero, mi cel 449 123 4567"></textarea>
+      <div class="chips" id="sampleChips"></div>
+      <div class="actions">
+        <button class="btn btn-primary" id="btnCreate" type="button">Crear borrador</button>
+        <button class="btn btn-ghost" id="btnClear" type="button">Empezar de nuevo</button>
+      </div>
+    </section>
+
+    <section class="card hidden" id="step2">
+      <h2>Revisa el borrador</h2>
+      <p class="lead">Corrige cualquier campo antes de generar el PDF o el mensaje. Los precios son de ejemplo.</p>
+      <div class="price-note" id="priceNote"></div>
+      <div class="grid">
+        <div class="field"><label for="fClient">Cliente</label><input id="fClient" placeholder="Si no venía en el mensaje"/></div>
+        <div class="field"><label for="fPhone">Teléfono</label><input id="fPhone" inputmode="tel"/></div>
+        <div class="field"><label for="fProduct">Producto</label><select id="fProduct"></select></div>
+        <div class="field"><label for="fQty">Cantidad</label><input id="fQty" type="number" min="1"/></div>
+        <div class="field"><label for="fSize">Medida</label><input id="fSize" placeholder="15 cm"/></div>
+        <div class="field"><label for="fText">Texto / nombres</label><input id="fText"/></div>
+        <div class="field"><label for="fEvent">Evento</label><input id="fEvent"/></div>
+        <div class="field"><label for="fDate">Fecha de entrega</label><input id="fDate" placeholder="14 de febrero"/></div>
+        <div class="field full"><label for="fNotes">Notas</label><input id="fNotes"/></div>
+        <div class="field"><label for="fValidity">Vigencia (días)</label><input id="fValidity" type="number" min="1"/></div>
+        <div class="field"><label for="fDeposit">Anticipo (%)</label><input id="fDeposit" type="number" min="0" max="100"/></div>
+      </div>
+
+      <div class="line-edit">
+        <div class="field full"><label for="fDesc">Concepto</label><textarea id="fDesc" rows="2"></textarea></div>
+        <div class="field"><label for="fItemQty">Cantidad</label><input id="fItemQty" type="number" min="1"/></div>
+        <div class="field"><label for="fPrice">Precio unitario</label><input id="fPrice" type="number" min="0" step="0.01"/></div>
+        <div class="field full"><label for="fMaterial">Material</label><textarea id="fMaterial" rows="2"></textarea></div>
+      </div>
+
+      <div class="totals">
+        <div><span>Subtotal</span><b id="sumSubtotal">$0</b></div>
+        <div><span>Anticipo</span><b id="sumDeposit">$0</b></div>
+        <div class="grand"><span>Total</span><b id="sumTotal">$0</b></div>
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-ghost" id="btnBack1" type="button">Volver al mensaje</button>
+        <button class="btn btn-ghost" id="btnRecalc" type="button">Recalcular precio de ejemplo</button>
+        <button class="btn btn-primary" id="btnToSend" type="button">Continuar a PDF / WhatsApp</button>
+      </div>
+    </section>
+
+    <section class="card hidden" id="step3">
+      <h2>PDF y mensaje de WhatsApp</h2>
+      <p class="lead">Revisa la hoja y el texto. Nada se envía automáticamente.</p>
+      <div class="split">
+        <div class="preview">
+          <h3 class="no-print">Vista para PDF</h3>
+          <div class="quote-sheet" id="pdfSheet"></div>
+        </div>
+        <div class="wa-box no-print">
+          <h3>Mensaje listo para copiar</h3>
+          <div class="wa-text" id="waPreview"></div>
+        </div>
+      </div>
+      <div class="actions no-print">
+        <button class="btn btn-ghost" id="btnBack2" type="button">Volver al borrador</button>
+        <button class="btn btn-primary" id="btnPdf" type="button">Generar PDF</button>
+        <button class="btn btn-wa" id="btnCopy" type="button">Copiar mensaje de WhatsApp</button>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="js/brand-config.js"></script>
+  <script src="js/price-table.js"></script>
+  <script src="js/parser.js"></script>
+  <script src="js/quote.js"></script>
+  <script src="js/samples.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
