@@ -5,7 +5,7 @@
   const COLORES={edgar:"#111827",ana_paula:"#db2777",grok_bot:"#7c3aed",claude:"#c2410c",gemini:"#1d4ed8",steve:"#047857",codex:"#be185d"};
   const GENTE={"4xBCCFal1iRdW9zTGoShgq8tlp53":"edgar","mnfZoocqBpXeHtp9Bu6wmyWi8dw2":"ana_paula"};
   const MAX_TEXTO=4000, MAX_FOTO=650000;
-  let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true;
+  let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true, perfiles={};
 
   const el=(tag,clase,texto)=>{ const n=document.createElement(tag); if(clase) n.className=clase; if(texto!=null) n.textContent=texto; return n; };
   const $c=(id)=>document.getElementById(id);
@@ -25,8 +25,10 @@
     #chatEstado{font-size:12px;color:var(--muted);}
     #chatEstado.ok{color:var(--green);} #chatEstado.mal{color:var(--amber);}
     #chatLista{flex:1;min-height:0;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px;overscroll-behavior:contain;}
-    .cm{max-width:86%;align-self:flex-start;background:var(--card);border:1px solid var(--border);border-radius:14px 14px 14px 4px;padding:8px 12px;}
-    .cm.mio{align-self:flex-end;background:#e6f4f1;border-color:#bfe3dc;border-radius:14px 14px 4px 14px;}
+    .cf{display:flex;gap:8px;align-items:flex-end;max-width:92%;align-self:flex-start;} .cf.mio{align-self:flex-end;flex-direction:row-reverse;}
+    .cp{width:34px;height:34px;flex:none;border-radius:50%;object-fit:cover;display:grid;place-items:center;color:#fff;font-weight:700;font-size:14px;overflow:hidden;}
+    .cm{min-width:0;background:var(--card);border:1px solid var(--border);border-radius:14px 14px 14px 4px;padding:8px 12px;}
+    .cm.mio{background:#e6f4f1;border-color:#bfe3dc;border-radius:14px 14px 4px 14px;}
     .cm b{font-size:12.5px;} .cm time{font-size:11px;color:var(--muted);margin-left:8px;}
     .cm p{margin:3px 0 0;font-size:15px;line-height:1.42;white-space:pre-wrap;overflow-wrap:anywhere;}
     .cm img{display:block;max-width:100%;max-height:340px;border-radius:8px;margin-top:6px;}
@@ -110,8 +112,11 @@
     if(m.texto) d.append(el("p","",m.texto));
     (espera?[m.foto]:(m.fotos||[])).filter(fotoSegura).forEach(s=>{ const i=el("img"); i.alt="Foto"; i.onload=()=>{ const l=$c("chatLista"); if(pegado&&l) l.scrollTop=l.scrollHeight; }; i.src=s; d.append(i); });
     (m.archivos||[]).forEach(a=>d.append(el("small","","📎 "+a+" · está en la compu")));
+    const quien=espera?yo:m.autor, f=perfiles[quien]; let c;
+    if(fotoSegura(f)){ c=el("img","cp"); c.alt=""; c.src=f; }
+    else { c=el("span","cp",(espera?"Tú":(m.nombre||"?")).charAt(0).toUpperCase()); c.style.background=COLORES[quien]||"#64748b"; }
     if(espera) d.append(el("small","",vivo()?"Enviando…":"Guardado. Llega cuando la compu esté prendida."));
-    return d;
+    const fila=el("div","cf"+(mio?" mio":"")); fila.append(c,d); return fila;
   }
   const vivo=()=>Date.now()-ultimoLatido<180000;
   function pintar(){
@@ -133,6 +138,7 @@
     bajas.push(firestore.collection("hubChat").orderBy("num","desc").limit(80).onSnapshot(s=>{ mensajes=s.docs.map(d=>d.data()).reverse(); pintar(); },sinPermiso));
     bajas.push(firestore.collection("hubChatEntrada").where("uid","==",u.uid).onSnapshot(s=>{ enviando=s.docs.map(d=>d.data({serverTimestamps:"estimate"})).sort((a,b)=>(fecha(a.creado)||0)-(fecha(b.creado)||0)); pintar(); },sinPermiso));
     bajas.push(firestore.collection("hubChatEstado").doc("puente").onSnapshot(d=>{ const f=fecha((d.data()||{}).at); ultimoLatido=f?f.getTime():0; pintar(); },()=>{}));
+    bajas.push(firestore.collection("hubChatEstado").doc("fotos").onSnapshot(d=>{ perfiles=d.data()||{}; pintar(); },()=>{}));
     reloj=setInterval(pintar,60000);
   }
   function desconectar(){ bajas.forEach(f=>f()); bajas=[]; clearInterval(reloj); }
