@@ -5,7 +5,7 @@
   const COLORES={edgar:"#111827",ana_paula:"#db2777",grok_bot:"#7c3aed",claude:"#c2410c",gemini:"#1d4ed8",steve:"#047857",codex:"#be185d"};
   const GENTE={"4xBCCFal1iRdW9zTGoShgq8tlp53":"edgar","Ngs2VAvyH9MHFvQMM3EJAEfJmPa2":"ana_paula"};
   const MAX_TEXTO=4000, MAX_FOTO=650000;
-  let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true, perfiles={}, rec=null;
+  let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true, perfiles={}, rec=null; const pdfs={};
 
   const el=(tag,clase,texto)=>{ const n=document.createElement(tag); if(clase) n.className=clase; if(texto!=null) n.textContent=texto; return n; };
   const $c=(id)=>document.getElementById(id);
@@ -33,6 +33,7 @@
     .cm p{margin:3px 0 0;font-size:15px;line-height:1.42;white-space:pre-wrap;overflow-wrap:anywhere;}
     .cm img{display:block;max-width:100%;max-height:340px;border-radius:8px;margin-top:6px;}
     .cm small{display:block;margin-top:5px;color:var(--muted);font-size:12px;overflow-wrap:anywhere;}
+    .cPdf{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin-top:8px;padding:8px 12px;border:1px solid var(--accent);border-radius:10px;background:var(--bg);color:var(--text);font:inherit;font-size:14px;font-weight:600;text-align:left;text-decoration:none;cursor:pointer;overflow-wrap:anywhere;} .cPdf span{flex:1;min-width:0;} .cPdf i{font-style:normal;color:var(--accent);white-space:nowrap;}
     .cm.espera{opacity:.65;}
     #chatPie{border-top:1px solid var(--border);padding:8px 12px calc(10px + env(safe-area-inset-bottom));background:var(--bg);}
     #chatPara{display:flex;gap:8px;margin-bottom:8px;}
@@ -125,12 +126,36 @@
     b.disabled=false; t.focus();
   }
 
+  // PDF: llega en pedazos; se arma en el teléfono y se abre. Si el navegador no deja abrirlo solo, el botón queda como liga.
+  const ANDROID=/Android/i.test(navigator.userAgent);
+  function botonPdf(json){
+    let a; try{ a=JSON.parse(json); }catch(_){ return null; }
+    if(!a||!/^pdf-\d+-\d+$/.test(a.clave)||!(a.partes>0&&a.partes<=12)) return null;
+    const e=pdfs[a.clave]||{}, b=el(e.url?"a":"button","cPdf"); b.dataset.pdf=a.clave;
+    b.append(el("span","",String(a.nombre||"Documento.pdf")),el("i","",e.url?"Toca para abrir":e.baja?"Abriendo…":"Abrir PDF"));
+    if(e.url){ b.href=e.url; if(ANDROID) b.download=a.nombre; else { b.target="_blank"; b.rel="noopener"; } }
+    else { b.type="button"; b.disabled=!!e.baja; b.addEventListener("click",()=>abrirPdf(a)); }
+    return b;
+  }
+  async function abrirPdf(a){
+    if(pdfs[a.clave]) return; pdfs[a.clave]={baja:true}; aviso(""); pintar();
+    try{
+      const ps=await Promise.all([...Array(a.partes).keys()].map(k=>firestore.collection("hubChatEstado").doc(a.clave+"-"+k).get()));
+      const s=atob(ps.map(d=>{ if(!d.exists) throw new Error("falta"); return d.data().d; }).join("")), u=new Uint8Array(s.length);
+      for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i);
+      if(s.slice(0,5)!=="%PDF-") throw new Error("no es pdf");
+      pdfs[a.clave]={url:URL.createObjectURL(new Blob([u],{type:"application/pdf"}))}; pintar();
+      const l=document.querySelector('[data-pdf="'+a.clave+'"]'); if(l) l.click();
+    }catch(e){ console.error("chat pdf:",e&&(e.code||e.message)); delete pdfs[a.clave]; pintar(); aviso("No se pudo abrir el PDF. Revisa tu internet y vuelve a tocarlo."); }
+  }
+
   function burbuja(m,espera){
     const mio=espera||(!!yo&&m.autor===yo), d=el("div","cm"+(mio?" mio":"")+(espera?" espera":""));
     const n=el("b","",espera?"Tú":(m.nombre||m.autor||"")); n.style.color=COLORES[m.autor]||"var(--text)"; d.append(n);
     d.append(el("time","",espera?"":hora(fecha(m.at))));
     if(m.texto) d.append(el("p","",m.texto));
     (espera?[m.foto]:(m.fotos||[])).filter(fotoSegura).forEach(s=>{ const i=el("img"); i.alt="Foto"; i.onload=()=>{ const l=$c("chatLista"); if(pegado&&l) l.scrollTop=l.scrollHeight; }; i.src=s; d.append(i); });
+    (m.pdfs||[]).map(botonPdf).filter(Boolean).forEach(b=>d.append(b));
     (m.archivos||[]).forEach(a=>d.append(el("small","","📎 "+a+" · está en la compu")));
     const quien=espera?yo:m.autor, f=perfiles[quien]; let c;
     if(fotoSegura(f)){ c=el("img","cp"); c.alt=""; c.src=f; }
