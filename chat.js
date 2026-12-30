@@ -3,7 +3,7 @@
 (function(){
   "use strict";
   const COLORES={edgar:"#111827",ana_paula:"#db2777",grok_bot:"#7c3aed",claude:"#c2410c",gemini:"#1d4ed8",steve:"#047857",codex:"#be185d"};
-  const GENTE={"4xBCCFal1iRdW9zTGoShgq8tlp53":"edgar","mnfZoocqBpXeHtp9Bu6wmyWi8dw2":"ana_paula"};
+  const GENTE={"4xBCCFal1iRdW9zTGoShgq8tlp53":"edgar","Ngs2VAvyH9MHFvQMM3EJAEfJmPa2":"ana_paula"};
   const MAX_TEXTO=4000, MAX_FOTO=650000;
   let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true, perfiles={};
 
