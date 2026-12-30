@@ -5,7 +5,7 @@
   const COLORES={edgar:"#111827",ana_paula:"#db2777",grok_bot:"#7c3aed",claude:"#c2410c",gemini:"#1d4ed8",steve:"#047857",codex:"#be185d"};
   const GENTE={"4xBCCFal1iRdW9zTGoShgq8tlp53":"edgar","Ngs2VAvyH9MHFvQMM3EJAEfJmPa2":"ana_paula"};
   const MAX_TEXTO=4000, MAX_FOTO=650000;
-  let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true, perfiles={};
+  let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true, perfiles={}, rec=null;
 
   const el=(tag,clase,texto)=>{ const n=document.createElement(tag); if(clase) n.className=clase; if(texto!=null) n.textContent=texto; return n; };
   const $c=(id)=>document.getElementById(id);
@@ -42,6 +42,7 @@
     #chatTxt{flex:1;resize:none;font:inherit;font-size:16px;line-height:1.35;border:1px solid var(--border);border-radius:14px;padding:10px 12px;max-height:130px;background:var(--card);color:var(--text);}
     .chatBtn{width:44px;height:44px;flex:none;border-radius:50%;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:19px;cursor:pointer;display:grid;place-items:center;}
     .chatBtn.enviar{background:var(--accent);border-color:var(--accent);color:#fff;} .chatBtn:disabled{opacity:.45;}
+    .chatBtn.oye{background:var(--red);border-color:var(--red);color:#fff;animation:chatOye 1.2s infinite;} @keyframes chatOye{50%{opacity:.6;}} @media(prefers-reduced-motion:reduce){.chatBtn.oye{animation:none;}}
     #chatPrev{display:none;align-items:center;gap:10px;margin-bottom:8px;font-size:13px;} #chatPrev img{height:56px;border-radius:8px;}
     #chatAviso{color:var(--red);font-size:13px;margin-bottom:6px;display:none;}
     @media(max-width:767px){#page-chat.active{padding:0;}#page-chat.active{height:calc(100dvh - var(--nav-h) - 60px - env(safe-area-inset-bottom));}}`;
@@ -59,6 +60,7 @@
         <div id="chatFila"><input type="file" id="chatFile" accept="image/*" hidden>
           <button type="button" class="chatBtn" id="chatFoto" aria-label="Agregar foto"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L6 20"/></svg></button>
           <textarea id="chatTxt" rows="1" maxlength="${MAX_TEXTO}" placeholder="Escribe un mensaje" aria-label="Mensaje"></textarea>
+          <button type="button" class="chatBtn" id="chatMic" aria-label="Dictar" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
           <button type="button" class="chatBtn enviar" id="chatEnviar" aria-label="Enviar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div></div>`;
     $c("screen").appendChild(p);
     p.querySelectorAll("[data-a]").forEach(b=>b.addEventListener("click",()=>b.classList.toggle("on")));
@@ -67,7 +69,7 @@
     const t=$c("chatTxt");
     t.addEventListener("input",()=>{ t.style.height="auto"; t.style.height=Math.min(t.scrollHeight+2,130)+"px"; });
     t.addEventListener("keydown",e=>{ if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&matchMedia("(hover:hover)").matches){ e.preventDefault(); enviar(); } });
-    $c("chatEnviar").addEventListener("click",enviar);
+    $c("chatEnviar").addEventListener("click",enviar); $c("chatMic").addEventListener("click",dictar);
     $c("chatFoto").addEventListener("click",()=>$c("chatFile").click());
     $c("chatFile").addEventListener("change",async e=>{ const f=e.target.files[0]; e.target.value=""; if(!f) return;
       try{ foto=await reducir(f); $c("chatPrev").style.display="flex"; $c("chatPrev").querySelector("img").src=foto; aviso(""); }
@@ -91,7 +93,25 @@
     } finally { URL.revokeObjectURL(url); }
   }
 
+  // Dictado: convierte la voz en texto dentro del cuadro; no manda nada hasta tocar Enviar.
+  function dictar(){
+    if(rec){ rec.stop(); return; }
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition, t=$c("chatTxt"), b=$c("chatMic");
+    const teclado="Aquí no funciona este micrófono. Toca el cuadro para escribir y usa el micrófono del teclado.";
+    if(!SR){ aviso(teclado); t.focus(); return; }
+    const base=t.value.trim()?t.value.trim()+" ":"", r=new SR(); 
+    r.lang="es-MX"; r.interimResults=true; r.continuous=!/Android/i.test(navigator.userAgent); // en Android el modo continuo repite palabras
+    const fin=()=>{ if(rec===r) rec=null; b.classList.remove("oye"); b.setAttribute("aria-pressed","false"); b.setAttribute("aria-label","Dictar"); t.placeholder="Escribe un mensaje"; };
+    r.onstart=()=>{ b.classList.add("oye"); b.setAttribute("aria-pressed","true"); b.setAttribute("aria-label","Detener dictado"); t.placeholder="Te escucho…"; aviso(""); };
+    r.onresult=e=>{ if(rec!==r) return; t.value=(base+[...e.results].map(x=>x[0].transcript.trim()).join(" ")).replace(/\s+/g," ").slice(0,MAX_TEXTO); t.dispatchEvent(new Event("input")); };
+    r.onerror=e=>{ if(e.error==="aborted") return; aviso(e.error==="not-allowed"?"Permite el micrófono en tu navegador para dictar, o usa el micrófono del teclado.":e.error==="no-speech"?"No te escuché. Toca el micrófono e intenta otra vez.":teclado); };
+    r.onend=fin; rec=r;
+    try{ r.start(); }catch(_){ fin(); aviso(teclado); }
+  }
+  function callar(){ const r=rec; if(r){ rec=null; r.onend&&r.onend(); try{ r.abort(); }catch(_){} } }
+
   async function enviar(){
+    callar();
     const t=$c("chatTxt"); let texto=t.value.trim();
     const u=firebase.auth().currentUser;
     if((!texto&&!foto)||!u) return;
@@ -141,7 +161,7 @@
     bajas.push(firestore.collection("hubChatEstado").doc("fotos").onSnapshot(d=>{ perfiles=d.data()||{}; pintar(); },()=>{}));
     reloj=setInterval(pintar,60000);
   }
-  function desconectar(){ bajas.forEach(f=>f()); bajas=[]; clearInterval(reloj); }
+  function desconectar(){ callar(); bajas.forEach(f=>f()); bajas=[]; clearInterval(reloj); }
 
   function boton(){
     if(montado) return; montado=true;
