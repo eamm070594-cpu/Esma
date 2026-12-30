@@ -1181,6 +1181,8 @@ tbody tr:hover td{background:rgba(13,148,136,.03);}
 
   <!-- DROPDOWN: Más -->
   <div class="nav-dropdown" id="dd-more">
+    <div class="nav-dd-item" onclick="closeAllDropdowns();mNavGo('hoy');abrirChat()"><i class="ti ti-message-circle dd-ico"></i>Chat</div>
+    <div class="nav-dd-divider"></div>
     <div class="nav-dd-item" onclick="closeAllDropdowns();location.href='finanzas.html'"><i class="ti ti-lock dd-ico"></i>ESMA Finanzas</div>
     <div class="nav-dd-divider"></div>
     <div class="nav-dd-item" style="display:none" onclick="closeAllDropdowns();mNavGo('bom')"><i class="ti ti-package dd-ico"></i>BOM Materiales</div>
@@ -12383,5 +12385,6 @@ function sTileFullActive(id){
 </script>
 
 
+<script src="chat.js?v=1"></script>
 </body>
 </html>
