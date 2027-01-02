@@ -5,7 +5,7 @@
   const COLORES={edgar:"#111827",ana_paula:"#db2777",grok_bot:"#7c3aed",claude:"#c2410c",gemini:"#1d4ed8",steve:"#047857",codex:"#be185d"};
   const GENTE={"4xBCCFal1iRdW9zTGoShgq8tlp53":"edgar","Ngs2VAvyH9MHFvQMM3EJAEfJmPa2":"ana_paula"};
   const MAX_TEXTO=4000, MAX_FOTO=650000;
-  const VERSION=12;
+  const VERSION=13;
   let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true, perfiles={}, rec=null; const pdfs={};
   const LLAVE="BNMPkT197eCr0vfs6bDlMZSz61gqWXvlrsSw8XMFonvZA46KnTPB39_R4OOAM4zXVji3nsi--muAUxMvpRExUh8", CTL="[[avisos]]", CLAVE_AV="esma_avisos"; let regSW=null;
 
@@ -52,6 +52,7 @@
     #chatAvisos{display:none;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--card);} #chatAvisos p{margin:0 0 8px;font-size:14px;line-height:1.4;} #chatAvisos div{display:flex;flex-wrap:wrap;gap:8px;} #chatAvisos button{min-height:44px;padding:0 14px;border:1px solid var(--border);border-radius:22px;background:var(--bg);color:var(--text);font:inherit;font-size:14px;cursor:pointer;} #chatAvisos button.on{background:var(--accent);border-color:var(--accent);color:#fff;} #chatAvisos button:disabled{opacity:.5;}
     .cm.espera{opacity:.65;}
     #chatPie{border-top:1px solid var(--border);padding:8px 12px calc(10px + env(safe-area-inset-bottom));background:var(--bg);}
+    #chatLista a.cl{color:#0b6bcb;text-decoration:underline;overflow-wrap:anywhere;} #chatLista .cm.mio a.cl{color:inherit;}
     #chatPara{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;}
     #chatPara button{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:18px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer;}
     #chatPara button.on{background:var(--accent);border-color:var(--accent);color:#fff;}
@@ -268,12 +269,21 @@
     z.addEventListener("click",e=>{ if(e.target===z) cierra(); }); x.addEventListener("click",cierra); document.addEventListener("keydown",esc); z.append(i); c.append(z,x); document.body.append(c); x.focus();
   }
 
+  // Texto con las ligas http(s) tocables. Nunca se usa HTML del mensaje.
+  function conLigas(t){
+    const p=el("p"), re=/https?:\/\/[^\s<>"]+/gi; let i=0, m;
+    while((m=re.exec(t))){
+      const u=m[0].replace(/[.,;:!?)\]}»'*]+$/,""); let ok; try{ ok=new URL(u); }catch(_){ continue; }
+      p.append(t.slice(i,m.index)); const a=el("a","cl",u); a.href=ok.href; a.target="_blank"; a.rel="noopener noreferrer"; p.append(a); i=m.index+u.length;
+    }
+    p.append(t.slice(i)); return p;
+  }
   function burbuja(m,espera){
     const mio=espera||(!!yo&&m.autor===yo), d=el("div","cm"+(mio?" mio":"")+(espera?" espera":""));
     const n=el("b","",espera?"Tú":(m.nombre||m.autor||"")); n.style.color=COLORES[m.autor]||"var(--text)"; d.append(n);
     d.append(el("time","",espera?"":hora(fecha(m.at))));
     const re=espera&&RE.exec(m.texto||""), rn=re?Number(re[1]):m.responde; if(Number.isInteger(rn)) d.append(caja(rn));
-    const tx=re?m.texto.slice(re[0].length):m.texto; if(tx) d.append(el("p","",tx)); if(!espera) d.dataset.num=m.num;
+    const tx=re?m.texto.slice(re[0].length):m.texto; if(tx) d.append(conLigas(tx)); if(!espera) d.dataset.num=m.num;
     (espera?[m.foto]:(m.fotos||[])).filter(fotoSegura).forEach(s=>{ const i=el("img"); i.alt="Foto"; i.onload=()=>{ const l=$c("chatLista"); if(pegado&&l) l.scrollTop=l.scrollHeight; }; i.src=s; const b=el("button","cF"); b.type="button"; b.setAttribute("aria-label","Ver foto en grande"); b.addEventListener("click",()=>verFoto(s)); b.append(i); d.append(b); });
     (m.pdfs||[]).map(botonPdf).filter(Boolean).forEach(b=>d.append(b));
     (m.videos||[]).map(botonVideo).filter(Boolean).forEach(b=>d.append(b));
