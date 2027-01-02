@@ -5,7 +5,7 @@
   const COLORES={edgar:"#111827",ana_paula:"#db2777",grok_bot:"#7c3aed",claude:"#c2410c",gemini:"#1d4ed8",steve:"#047857",codex:"#be185d"};
   const GENTE={"4xBCCFal1iRdW9zTGoShgq8tlp53":"edgar","Ngs2VAvyH9MHFvQMM3EJAEfJmPa2":"ana_paula"};
   const MAX_TEXTO=4000, MAX_FOTO=650000;
-  const VERSION=11;
+  const VERSION=12;
   let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true, perfiles={}, rec=null; const pdfs={};
   const LLAVE="BNMPkT197eCr0vfs6bDlMZSz61gqWXvlrsSw8XMFonvZA46KnTPB39_R4OOAM4zXVji3nsi--muAUxMvpRExUh8", CTL="[[avisos]]", CLAVE_AV="esma_avisos"; let regSW=null;
 
@@ -52,7 +52,7 @@
     #chatAvisos{display:none;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--card);} #chatAvisos p{margin:0 0 8px;font-size:14px;line-height:1.4;} #chatAvisos div{display:flex;flex-wrap:wrap;gap:8px;} #chatAvisos button{min-height:44px;padding:0 14px;border:1px solid var(--border);border-radius:22px;background:var(--bg);color:var(--text);font:inherit;font-size:14px;cursor:pointer;} #chatAvisos button.on{background:var(--accent);border-color:var(--accent);color:#fff;} #chatAvisos button:disabled{opacity:.5;}
     .cm.espera{opacity:.65;}
     #chatPie{border-top:1px solid var(--border);padding:8px 12px calc(10px + env(safe-area-inset-bottom));background:var(--bg);}
-    #chatPara{display:flex;gap:8px;margin-bottom:8px;}
+    #chatPara{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;}
     #chatPara button{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:18px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer;}
     #chatPara button.on{background:var(--accent);border-color:var(--accent);color:#fff;}
     #chatFila{display:flex;gap:8px;align-items:flex-end;}
@@ -74,7 +74,7 @@
       <div id="chatPie"><div id="chatAviso" role="alert"></div>
         <div id="chatPrev"><img alt="Foto por enviar"><span>Foto lista</span><button type="button" class="btn small" id="chatQuita">Quitar</button></div>
         <div id="chatCita"></div>
-        <div id="chatPara" aria-label="Para quién"><button type="button" data-a="@luck">Luck</button><button type="button" data-a="@layla">Layla</button></div>
+        <div id="chatPara" aria-label="Para quién"><button type="button" data-a="@luck">Luck</button><button type="button" data-a="@layla">Layla</button><button type="button" data-a="@ana_paula">Ana Paula</button><button type="button" data-a="@pipilin">Luis</button><button type="button" data-a="@edgar">Edgar</button></div>
         <div id="chatFila"><input type="file" id="chatFile" accept="image/*" hidden>
           <button type="button" class="chatBtn" id="chatFoto" aria-label="Agregar foto"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L6 20"/></svg></button>
           <textarea id="chatTxt" rows="1" maxlength="${MAX_TEXTO}" placeholder="Escribe un mensaje" aria-label="Mensaje"></textarea>
@@ -336,6 +336,7 @@
     if(bajas.length) return;
     const u=firebase.auth().currentUser; if(!u) return;
     yo=GENTE[u.uid]||""; if(!yo) return sinPermiso({code:"sin-acceso"}); // el permiso real lo dan las reglas de Firestore
+    document.querySelectorAll("#chatPara [data-a]").forEach(b=>{ b.hidden=b.dataset.a==="@"+yo; }); // a uno mismo no
     bajas.push(firestore.collection("hubChat").orderBy("num","desc").limit(80).onSnapshot(s=>{ mensajes=s.docs.map(d=>d.data()).filter(d=>!esControl(d)).reverse(); pintar(); },sinPermiso));
     bajas.push(firestore.collection("hubChatEntrada").where("uid","==",u.uid).onSnapshot(s=>{ enviando=s.docs.map(d=>d.data({serverTimestamps:"estimate"})).filter(d=>!esControl(d)).sort((a,b)=>(fecha(a.creado)||0)-(fecha(b.creado)||0)); pintar(); },sinPermiso));
     bajas.push(firestore.collection("hubChatEstado").doc("puente").onSnapshot(d=>{ const f=fecha((d.data()||{}).at); ultimoLatido=f?f.getTime():0; pintar(); },()=>{}));
