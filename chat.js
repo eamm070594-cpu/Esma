@@ -5,7 +5,7 @@
   const COLORES={edgar:"#111827",ana_paula:"#db2777",grok_bot:"#7c3aed",claude:"#c2410c",gemini:"#1d4ed8",steve:"#047857",codex:"#be185d"};
   const GENTE={"4xBCCFal1iRdW9zTGoShgq8tlp53":"edgar","Ngs2VAvyH9MHFvQMM3EJAEfJmPa2":"ana_paula"};
   const MAX_TEXTO=4000, MAX_FOTO=650000;
-  const VERSION=8;
+  const VERSION=9;
   let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true, perfiles={}, rec=null; const pdfs={};
   const LLAVE="BNMPkT197eCr0vfs6bDlMZSz61gqWXvlrsSw8XMFonvZA46KnTPB39_R4OOAM4zXVji3nsi--muAUxMvpRExUh8", CTL="[[avisos]]", CLAVE_AV="esma_avisos"; let regSW=null;
 
@@ -21,6 +21,7 @@
     const s=el("style"); s.id="chatCss";
     s.textContent=`
     #page-chat.active{display:flex;flex-direction:column;height:100%;min-height:0;}
+    body:has(#page-chat.active) #btnFloatBack{display:none!important;} /* tapaba el boton de fotos */
     #chatCaja{display:flex;flex-direction:column;flex:1;min-height:0;max-width:820px;width:100%;margin:0 auto;}
     #chatCab{display:flex;align-items:center;gap:10px;padding:14px 16px 10px;border-bottom:1px solid var(--border);}
     #chatCab h1{font-size:20px;margin:0;flex:1;}
