@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
 <meta name="theme-color" content="#0d9488"/>
 <title>ESMA Industrial</title>
-<link rel="manifest" href="data:application/json,{%22name%22:%22ESMA%20Industrial%22,%22short_name%22:%22ESMA%22,%22display%22:%22standalone%22,%22start_url%22:%22.%22,%22background_color%22:%22%23ffffff%22,%22theme_color%22:%22%232563eb%22,%22icons%22:[{%22src%22:%22data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20100%20100'%3E%3Crect%20width='100'%20height='100'%20rx='20'%20fill='%232563eb'/%3E%3Ctext%20y='.9em'%20font-size='80'%20x='10'%20fill='white'%20font-family='system-ui'%20font-weight='900'%3EE%3C/text%3E%3C/svg%3E%22,%22sizes%22:%22192x192%22,%22type%22:%22image/svg+xml%22}]}">
+<link rel="manifest" href="manifest.json" data-fijo>
 <meta name="apple-mobile-web-app-title" content="ESMA">
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700;800&family=Barlow:wght@400;500;600;700&display=swap');
@@ -7992,7 +7992,7 @@ function _setupAppIcon(){
       let touchIcon = document.querySelector('link[rel="apple-touch-icon"]');
       if(!touchIcon){ touchIcon = document.createElement('link'); touchIcon.rel = 'apple-touch-icon'; document.head.appendChild(touchIcon); }
       touchIcon.href = dataUrl;
-      const manifestLink = document.querySelector('link[rel="manifest"]');
+      const manifestLink = document.querySelector('link[rel="manifest"]:not([data-fijo])');
       if(manifestLink){
         const manifest = { name:"ESMA Industrial", short_name:"ESMA", display:"standalone", start_url:".", background_color:"#ffffff", theme_color:"#0d9488",
           icons:[{src:dataUrl, sizes:"192x192", type:"image/png"},{src:dataUrl, sizes:"512x512", type:"image/png"}] };
@@ -12385,6 +12385,6 @@ function sTileFullActive(id){
 </script>
 
 
-<script src="chat.js?v=5"></script>
+<script src="chat.js?v=6"></script>
 </body>
 </html>

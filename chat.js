@@ -6,6 +6,7 @@
   const GENTE={"4xBCCFal1iRdW9zTGoShgq8tlp53":"edgar","Ngs2VAvyH9MHFvQMM3EJAEfJmPa2":"ana_paula"};
   const MAX_TEXTO=4000, MAX_FOTO=650000;
   let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true, perfiles={}, rec=null; const pdfs={};
+  const LLAVE="BNMPkT197eCr0vfs6bDlMZSz61gqWXvlrsSw8XMFonvZA46KnTPB39_R4OOAM4zXVji3nsi--muAUxMvpRExUh8", CTL="[[avisos]]", CLAVE_AV="esma_avisos"; let regSW=null;
 
   const el=(tag,clase,texto)=>{ const n=document.createElement(tag); if(clase) n.className=clase; if(texto!=null) n.textContent=texto; return n; };
   const $c=(id)=>document.getElementById(id);
@@ -34,6 +35,10 @@
     .cm img{display:block;max-width:100%;max-height:340px;border-radius:8px;margin-top:6px;}
     .cm small{display:block;margin-top:5px;color:var(--muted);font-size:12px;overflow-wrap:anywhere;}
     .cPdf{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin-top:8px;padding:8px 12px;border:1px solid var(--accent);border-radius:10px;background:var(--bg);color:var(--text);font:inherit;font-size:14px;font-weight:600;text-align:left;text-decoration:none;cursor:pointer;overflow-wrap:anywhere;} .cPdf span{flex:1;min-width:0;} .cPdf i{font-style:normal;color:var(--accent);white-space:nowrap;}
+    .cVid{position:relative;display:block;width:100%;max-width:300px;min-height:120px;margin-top:8px;padding:0;border:0;border-radius:10px;background:#111;color:#fff;font:inherit;cursor:pointer;overflow:hidden;} .cm .cVid img{margin:0;width:100%;max-height:300px;object-fit:cover;opacity:.8;} .cVid span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.72);border-radius:22px;padding:10px 16px;font-size:14px;font-weight:600;white-space:nowrap;}
+    #chatVideo{position:fixed;inset:0;z-index:9999;background:#000;display:flex;align-items:center;justify-content:center;} #chatVideo video{width:100%;height:100%;object-fit:contain;} #chatVideo button{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:1;min-height:44px;padding:0 18px;border:0;border-radius:22px;background:rgba(255,255,255,.92);color:#111;font:inherit;font-weight:600;cursor:pointer;}
+    #chatCampana{display:flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--border);border-radius:20px;background:var(--card);color:var(--text);font:inherit;font-size:13px;cursor:pointer;} #chatCampana.falta{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;}
+    #chatAvisos{display:none;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--card);} #chatAvisos p{margin:0 0 8px;font-size:14px;line-height:1.4;} #chatAvisos div{display:flex;flex-wrap:wrap;gap:8px;} #chatAvisos button{min-height:44px;padding:0 14px;border:1px solid var(--border);border-radius:22px;background:var(--bg);color:var(--text);font:inherit;font-size:14px;cursor:pointer;} #chatAvisos button.on{background:var(--accent);border-color:var(--accent);color:#fff;} #chatAvisos button:disabled{opacity:.5;}
     .cm.espera{opacity:.65;}
     #chatPie{border-top:1px solid var(--border);padding:8px 12px calc(10px + env(safe-area-inset-bottom));background:var(--bg);}
     #chatPara{display:flex;gap:8px;margin-bottom:8px;}
@@ -53,7 +58,7 @@
   function pagina(){
     if($c("page-chat")) return;
     const p=el("div","page"); p.id="page-chat";
-    p.innerHTML=`<div id="chatCaja"><div id="chatCab"><h1>Chat</h1><span id="chatEstado">Conectando…</span></div>
+    p.innerHTML=`<div id="chatCaja"><div id="chatCab"><h1>Chat</h1><span id="chatEstado">Conectando…</span><button type="button" id="chatCampana" aria-expanded="false" aria-controls="chatAvisos">Avisos</button></div><div id="chatAvisos"></div>
       <div id="chatLista" aria-live="polite"></div>
       <div id="chatPie"><div id="chatAviso" role="alert"></div>
         <div id="chatPrev"><img alt="Foto por enviar"><span>Foto lista</span><button type="button" class="btn small" id="chatQuita">Quitar</button></div>
@@ -76,6 +81,8 @@
       try{ foto=await reducir(f); $c("chatPrev").style.display="flex"; $c("chatPrev").querySelector("img").src=foto; aviso(""); }
       catch(_){ aviso("No pude abrir esa foto. Prueba con otra."); } });
     $c("chatQuita").addEventListener("click",quitarFoto);
+    $c("chatCampana").addEventListener("click",()=>{ const a=$c("chatAvisos"), v=a.style.display!=="block"; a.style.display=v?"block":"none"; $c("chatCampana").setAttribute("aria-expanded",v); if(v) panelAvisos(); });
+    campana();
   }
   function quitarFoto(){ foto=""; $c("chatPrev").style.display="none"; }
   function aviso(t){ const a=$c("chatAviso"); a.textContent=t; a.style.display=t?"block":"none"; }
@@ -149,6 +156,75 @@
     }catch(e){ console.error("chat pdf:",e&&(e.code||e.message)); delete pdfs[a.clave]; pintar(); aviso("No se pudo abrir el PDF. Revisa tu internet y vuelve a tocarlo."); }
   }
 
+  // Video: se guarda unos días en la nube en pedazos; se arma al tocarlo y se ve en pantalla completa.
+  const videosListos={};
+  function botonVideo(json){
+    let a; try{ a=JSON.parse(json); }catch(_){ return null; }
+    if(!a||!/^vid-\d+-\d+$/.test(a.clave)||!(a.partes>0&&a.partes<=14)) return null;
+    if(!videosListos[a.clave]&&!(a.vence>Date.now())) return el("small","","🎬 "+(a.nombre||"Video")+" · video vencido, está en la laptop");
+    const b=el("button","cVid"); b.type="button"; b.dataset.vid=a.clave; b.setAttribute("aria-label","Ver video "+(a.nombre||""));
+    if(fotoSegura(a.foto)){ const i=el("img"); i.alt=""; i.onload=()=>{ const l=$c("chatLista"); if(pegado&&l) l.scrollTop=l.scrollHeight; }; i.src=a.foto; b.append(i); }
+    const s=videosListos[a.clave]; b.append(el("span","",s==="baja"?"Cargando…":"▶ Ver video")); b.disabled=s==="baja";
+    b.addEventListener("click",()=>verVideo(a)); return b;
+  }
+  async function verVideo(a){
+    if(videosListos[a.clave]==="baja") return;
+    if(!videosListos[a.clave]){
+      videosListos[a.clave]="baja"; aviso(""); pintar();
+      try{
+        const ps=await Promise.all([...Array(a.partes).keys()].map(k=>firestore.collection("hubChatEstado").doc(a.clave+"-"+k).get()));
+        const s=atob(ps.map(d=>{ if(!d.exists) throw new Error("falta"); return d.data().d; }).join("")), u=new Uint8Array(s.length);
+        for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i);
+        if(s.slice(4,8)!=="ftyp") throw new Error("no es video");
+        videosListos[a.clave]=URL.createObjectURL(new Blob([u],{type:"video/mp4"})); pintar();
+      }catch(e){ console.error("chat video:",e&&(e.code||e.message)); delete videosListos[a.clave]; pintar(); aviso("No se pudo cargar el video. Revisa tu internet y vuelve a tocarlo."); return; }
+    }
+    const c=el("div"); c.id="chatVideo"; c.setAttribute("role","dialog"); c.setAttribute("aria-modal","true"); c.setAttribute("aria-label","Video");
+    const v=el("video"); v.controls=true; v.playsInline=true; v.preload="auto"; if(fotoSegura(a.foto)) v.poster=a.foto; v.src=videosListos[a.clave];
+    const x=el("button","","Cerrar"); x.type="button"; const esc=e=>{ if(e.key==="Escape") cierra(); };
+    const cierra=()=>{ v.pause(); v.removeAttribute("src"); v.load(); c.remove(); document.removeEventListener("keydown",esc); };
+    x.addEventListener("click",cierra); document.addEventListener("keydown",esc); c.append(v,x); document.body.append(c); x.focus();
+    const p=v.play(); if(p) p.catch(()=>{});
+  }
+
+  // Avisos al celular. En iPhone solo funcionan si la app está en la pantalla de inicio.
+  const puedeAvisar=()=>"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
+  const esIphone=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+  const enInicio=()=>navigator.standalone===true||matchMedia("(display-mode: standalone)").matches;
+  const guardado=()=>{ try{ return JSON.parse(localStorage.getItem(CLAVE_AV))||{}; }catch(_){ return {}; } };
+  const modoAv=()=>{ const g=guardado(), u=firebase.auth().currentUser; return puedeAvisar()&&Notification.permission==="granted"&&u&&g.uid===u.uid&&g.modo?g.modo:"apagados"; };
+  const sw=()=>regSW||(regSW=navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).catch(e=>{ regSW=null; throw e; }));
+  function campana(){ const b=$c("chatCampana"); if(!b) return; const on=modoAv()!=="apagados"; b.textContent=on?"🔔 Avisos":"🔔 Activar avisos"; b.classList.toggle("falta",!on); }
+  function panelAvisos(msg){
+    const a=$c("chatAvisos"); a.replaceChildren(); const p=t=>a.append(el("p","",t));
+    if(esIphone&&!enInicio()){ p("Para que tu iPhone te avise, primero pon ESMA en tu pantalla de inicio:"); p("1. Abre esta página en Safari y toca Compartir. 2. Elige “Agregar a inicio”. 3. Abre ESMA desde ese icono, entra con tu cuenta y vuelve a tocar “Activar avisos”."); return; }
+    if(!puedeAvisar()){ p("Este navegador no puede recibir avisos. Actualiza tu celular o abre ESMA en Safari (iPhone) o Chrome (Android)."); return; }
+    if(Notification.permission==="denied"){ p("Los avisos están bloqueados. Actívalos en Ajustes → Notificaciones → ESMA y vuelve aquí."); return; }
+    p(msg||"¿Cuándo quieres que te avise?"); const f=el("div"), m=modoAv();
+    [["todos","Todos los mensajes"],["mencion","Solo si me mencionan"],["apagados","Apagados"]].forEach(([k,t])=>{ const b=el("button",m===k?"on":"",t); b.type="button"; b.setAttribute("aria-pressed",m===k); b.addEventListener("click",()=>ponerAvisos(k)); f.append(b); }); a.append(f);
+  }
+  const bytes=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
+  const anotarAv=(sub,modo)=>firestore.collection("hubChatEntrada").add({uid:firebase.auth().currentUser.uid,texto:CTL+JSON.stringify({sub:sub.toJSON(),modo}),creado:firebase.firestore.FieldValue.serverTimestamp()});
+  async function ponerAvisos(modo){
+    document.querySelectorAll("#chatAvisos button").forEach(b=>b.disabled=true);
+    try{
+      // El permiso se pide directo en el toque: iPhone lo exige.
+      if(modo!=="apagados"&&Notification.permission!=="granted"&&await Notification.requestPermission()!=="granted"){ panelAvisos("No diste permiso. Toca una opción y elige “Permitir”."); return; }
+      const reg=await sw(); let s=await reg.pushManager.getSubscription();
+      if(modo==="apagados"){ if(s){ await anotarAv(s,modo); await s.unsubscribe(); } localStorage.removeItem(CLAVE_AV); campana(); panelAvisos("Avisos apagados en este aparato."); return; }
+      if(!s) s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes(LLAVE)});
+      await anotarAv(s,modo);
+      localStorage.setItem(CLAVE_AV,JSON.stringify({uid:firebase.auth().currentUser.uid,modo,fin:s.endpoint}));
+      campana(); panelAvisos(vivo()?"Listo. En unos segundos te llega un aviso de prueba.":"Guardado. Empieza cuando la compu esté prendida.");
+    }catch(e){ console.error("avisos:",e&&(e.code||e.name||e.message)); panelAvisos("No se pudieron activar. Revisa tu internet y vuelve a intentar."); }
+  }
+  // Si el celular cambió su dirección de avisos, se registra otra vez sin molestar.
+  async function revisarAvisos(){
+    const m=modoAv(); if(m==="apagados") return;
+    try{ const reg=await sw(); let s=await reg.pushManager.getSubscription(); if(!s) s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes(LLAVE)});
+      if(s.endpoint!==guardado().fin){ await anotarAv(s,m); localStorage.setItem(CLAVE_AV,JSON.stringify({uid:firebase.auth().currentUser.uid,modo:m,fin:s.endpoint})); } }catch(e){ console.error("avisos:",e&&e.name); }
+  }
+
   function burbuja(m,espera){
     const mio=espera||(!!yo&&m.autor===yo), d=el("div","cm"+(mio?" mio":"")+(espera?" espera":""));
     const n=el("b","",espera?"Tú":(m.nombre||m.autor||"")); n.style.color=COLORES[m.autor]||"var(--text)"; d.append(n);
@@ -156,6 +232,7 @@
     if(m.texto) d.append(el("p","",m.texto));
     (espera?[m.foto]:(m.fotos||[])).filter(fotoSegura).forEach(s=>{ const i=el("img"); i.alt="Foto"; i.onload=()=>{ const l=$c("chatLista"); if(pegado&&l) l.scrollTop=l.scrollHeight; }; i.src=s; d.append(i); });
     (m.pdfs||[]).map(botonPdf).filter(Boolean).forEach(b=>d.append(b));
+    (m.videos||[]).map(botonVideo).filter(Boolean).forEach(b=>d.append(b));
     (m.archivos||[]).forEach(a=>d.append(el("small","","📎 "+a+" · está en la compu")));
     const quien=espera?yo:m.autor, f=perfiles[quien]; let c;
     if(fotoSegura(f)){ c=el("img","cp"); c.alt=""; c.src=f; }
@@ -180,11 +257,11 @@
     if(bajas.length) return;
     const u=firebase.auth().currentUser; if(!u) return;
     yo=GENTE[u.uid]||""; if(!yo) return sinPermiso({code:"sin-acceso"}); // el permiso real lo dan las reglas de Firestore
-    bajas.push(firestore.collection("hubChat").orderBy("num","desc").limit(80).onSnapshot(s=>{ mensajes=s.docs.map(d=>d.data()).reverse(); pintar(); },sinPermiso));
-    bajas.push(firestore.collection("hubChatEntrada").where("uid","==",u.uid).onSnapshot(s=>{ enviando=s.docs.map(d=>d.data({serverTimestamps:"estimate"})).sort((a,b)=>(fecha(a.creado)||0)-(fecha(b.creado)||0)); pintar(); },sinPermiso));
+    bajas.push(firestore.collection("hubChat").orderBy("num","desc").limit(80).onSnapshot(s=>{ mensajes=s.docs.map(d=>d.data()).filter(d=>!String(d.texto||"").startsWith(CTL)).reverse(); pintar(); },sinPermiso));
+    bajas.push(firestore.collection("hubChatEntrada").where("uid","==",u.uid).onSnapshot(s=>{ enviando=s.docs.map(d=>d.data({serverTimestamps:"estimate"})).filter(d=>!String(d.texto||"").startsWith(CTL)).sort((a,b)=>(fecha(a.creado)||0)-(fecha(b.creado)||0)); pintar(); },sinPermiso));
     bajas.push(firestore.collection("hubChatEstado").doc("puente").onSnapshot(d=>{ const f=fecha((d.data()||{}).at); ultimoLatido=f?f.getTime():0; pintar(); },()=>{}));
     bajas.push(firestore.collection("hubChatEstado").doc("fotos").onSnapshot(d=>{ perfiles=d.data()||{}; pintar(); },()=>{}));
-    reloj=setInterval(pintar,60000);
+    reloj=setInterval(pintar,60000); campana(); revisarAvisos();
   }
   function desconectar(){ callar(); bajas.forEach(f=>f()); bajas=[]; clearInterval(reloj); }
 
@@ -197,6 +274,7 @@
   // Al salir del chat se dejan de leer mensajes (ahorra lecturas de Firebase).
   const original=window.showPage;
   window.showPage=function(n){ const r=original.apply(this,arguments); if(n!=="chat") desconectar(); return r; };
+  if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message",e=>{ if(e.data==="abrir-chat"&&firebase.auth().currentUser) abrirChat(); });
   boton();
   if(/[#?&]chat\b/.test(location.hash+location.search)){ const t=setInterval(()=>{ const a=$c("app"); if(a&&a.style.display!=="none"&&firebase.apps.length&&firebase.auth().currentUser){ clearInterval(t); abrirChat(); } },300); }
 })();
