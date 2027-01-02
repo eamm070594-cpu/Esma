@@ -5,7 +5,7 @@
   const COLORES={edgar:"#111827",ana_paula:"#db2777",grok_bot:"#7c3aed",claude:"#c2410c",gemini:"#1d4ed8",steve:"#047857",codex:"#be185d"};
   const GENTE={"4xBCCFal1iRdW9zTGoShgq8tlp53":"edgar","Ngs2VAvyH9MHFvQMM3EJAEfJmPa2":"ana_paula"};
   const MAX_TEXTO=4000, MAX_FOTO=650000;
-  const VERSION=10;
+  const VERSION=11;
   let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true, perfiles={}, rec=null; const pdfs={};
   const LLAVE="BNMPkT197eCr0vfs6bDlMZSz61gqWXvlrsSw8XMFonvZA46KnTPB39_R4OOAM4zXVji3nsi--muAUxMvpRExUh8", CTL="[[avisos]]", CLAVE_AV="esma_avisos"; let regSW=null;
 
@@ -47,6 +47,8 @@
     #chatNueva{display:block;width:100%;min-height:44px;border:0;background:var(--accent);color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer;}
     .cv{display:block;margin:4px 0 0 auto;padding:2px 0;border:0;background:none;color:inherit;opacity:.8;font:inherit;font-size:12px;line-height:1.5;text-align:right;cursor:pointer;} .cv span{display:block;}
     #chatCampana{display:flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--border);border-radius:20px;background:var(--card);color:var(--text);font:inherit;font-size:13px;cursor:pointer;} #chatCampana.falta{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;}
+    #chatUso{flex:none;width:40px;height:40px;margin-left:6px;border:1px solid var(--border);border-radius:20px;background:var(--card);font-size:16px;cursor:pointer;}
+    #chatTokens{display:none;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--card);color:var(--text);font-size:14px;max-height:60vh;overflow-y:auto;} #chatTokens b{display:block;margin:8px 0 2px;} #chatTokens small{display:block;opacity:.75;font-size:12.5px;} #chatTokens .barra{height:8px;border-radius:4px;background:var(--border);overflow:hidden;margin:4px 0;} #chatTokens .barra i{display:block;height:100%;background:#1f9d55;} #chatTokens .barra i.medio{background:#d98a00;} #chatTokens .barra i.lleno{background:#d33;}
     #chatAvisos{display:none;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--card);} #chatAvisos p{margin:0 0 8px;font-size:14px;line-height:1.4;} #chatAvisos div{display:flex;flex-wrap:wrap;gap:8px;} #chatAvisos button{min-height:44px;padding:0 14px;border:1px solid var(--border);border-radius:22px;background:var(--bg);color:var(--text);font:inherit;font-size:14px;cursor:pointer;} #chatAvisos button.on{background:var(--accent);border-color:var(--accent);color:#fff;} #chatAvisos button:disabled{opacity:.5;}
     .cm.espera{opacity:.65;}
     #chatPie{border-top:1px solid var(--border);padding:8px 12px calc(10px + env(safe-area-inset-bottom));background:var(--bg);}
@@ -67,7 +69,7 @@
   function pagina(){
     if($c("page-chat")) return;
     const p=el("div","page"); p.id="page-chat";
-    p.innerHTML=`<div id="chatCaja"><div id="chatCab"><h1>Chat</h1><span id="chatEstado">Conectando…</span><button type="button" id="chatCampana" aria-expanded="false" aria-controls="chatAvisos">Avisos</button></div><div id="chatAvisos"></div>
+    p.innerHTML=`<div id="chatCaja"><div id="chatCab"><h1>Chat</h1><span id="chatEstado">Conectando…</span><button type="button" id="chatCampana" aria-expanded="false" aria-controls="chatAvisos">Avisos</button><button type="button" id="chatUso" aria-label="Uso de tokens" aria-expanded="false" aria-controls="chatTokens">📊</button></div><div id="chatAvisos"></div><div id="chatTokens"></div>
       <div id="chatLista" aria-live="polite"></div>
       <div id="chatPie"><div id="chatAviso" role="alert"></div>
         <div id="chatPrev"><img alt="Foto por enviar"><span>Foto lista</span><button type="button" class="btn small" id="chatQuita">Quitar</button></div>
@@ -91,6 +93,7 @@
       try{ foto=await reducir(f); $c("chatPrev").style.display="flex"; $c("chatPrev").querySelector("img").src=foto; aviso(""); }
       catch(_){ aviso("No pude abrir esa foto. Prueba con otra."); } });
     $c("chatQuita").addEventListener("click",quitarFoto);
+    $c("chatUso").addEventListener("click",()=>{ const a=$c("chatTokens"), v=a.style.display!=="block"; cerrarPanel(); a.style.display=v?"block":"none"; $c("chatUso").setAttribute("aria-expanded",v); if(v) panelTokens(); });
     $c("chatCampana").addEventListener("click",()=>{ const a=$c("chatAvisos"), v=a.style.display!=="block"; a.style.display=v?"block":"none"; $c("chatCampana").setAttribute("aria-expanded",v); if(v) panelAvisos(); });
     campana();
   }
@@ -206,6 +209,23 @@
   const modoAv=()=>{ const g=guardado(), u=firebase.auth().currentUser; return puedeAvisar()&&Notification.permission==="granted"&&u&&g.uid===u.uid&&g.modo?g.modo:"apagados"; };
   const sw=()=>regSW||(regSW=navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).catch(e=>{ regSW=null; throw e; }));
   // El cuadro de avisos se cierra solo despues de elegir, o al tocar fuera.
+  // Uso de tokens: lo mide cada agente y lo manda la compu; aqui no se inventa nada.
+  let tokens={};
+  function panelTokens(){
+    const a=$c("chatTokens"); if(!a||a.style.display!=="block") return; a.replaceChildren();
+    for(const [id,n] of [["claude","Luck"],["grok_bot","Layla"]]){
+      const t=tokens[id]; a.append(el("b","",n)); if(!t||!Array.isArray(t.limites)){ a.append(el("small","","Sin dato todavía")); continue; }
+      const cu=f=>new Date(f).toLocaleString("es-MX",{weekday:"short",day:"numeric",month:"short",hour:"numeric",minute:"2-digit"});
+      for(const l of t.limites){
+        if(l.renueva&&new Date(l.renueva)<Date.now()){ a.append(el("div","",l.nombre+": ya se renovó, falta medir")); continue; }
+        const u=Math.max(0,Math.min(100,Number(l.usado)||0)), b=el("div","barra"), i=el("i",u>=85?"lleno":u>=60?"medio":""); i.style.width=u+"%"; b.append(i);
+        a.append(el("div","",l.nombre+": "+u+" % usado"),b); if(l.renueva) a.append(el("small","","Se renueva: "+cu(l.renueva)));
+      }
+      a.append(el("small","","Medido: "+cu(t.at)));
+    }
+  }
+  const cerrarTokens=()=>{ const a=$c("chatTokens"), b=$c("chatUso"); if(a) a.style.display="none"; if(b) b.setAttribute("aria-expanded",false); };
+  document.addEventListener("pointerdown",e=>{ if(!e.target.closest||!e.target.closest("#chatTokens,#chatUso")) cerrarTokens(); });
   let tPanel=0; const cerrarPanel=()=>{ clearTimeout(tPanel); const a=$c("chatAvisos"), b=$c("chatCampana"); if(a) a.style.display="none"; if(b) b.setAttribute("aria-expanded",false); };
   document.addEventListener("pointerdown",e=>{ if(!e.target.closest||!e.target.closest("#chatAvisos,#chatCampana")) cerrarPanel(); });
   function campana(){ const b=$c("chatCampana"); if(!b) return; const on=modoAv()!=="apagados"; b.textContent=on?"🔔 Avisos":"🔔 Activar avisos"; b.classList.toggle("falta",!on); }
@@ -320,6 +340,7 @@
     bajas.push(firestore.collection("hubChatEntrada").where("uid","==",u.uid).onSnapshot(s=>{ enviando=s.docs.map(d=>d.data({serverTimestamps:"estimate"})).filter(d=>!esControl(d)).sort((a,b)=>(fecha(a.creado)||0)-(fecha(b.creado)||0)); pintar(); },sinPermiso));
     bajas.push(firestore.collection("hubChatEstado").doc("puente").onSnapshot(d=>{ const f=fecha((d.data()||{}).at); ultimoLatido=f?f.getTime():0; pintar(); },()=>{}));
     bajas.push(firestore.collection("hubChatEstado").doc("fotos").onSnapshot(d=>{ perfiles=d.data()||{}; pintar(); },()=>{}));
+    bajas.push(firestore.collection("hubChatEstado").doc("tokens").onSnapshot(d=>{ try{ tokens=JSON.parse((d.data()||{}).j||"{}"); }catch(_){ tokens={}; } panelTokens(); },()=>{}));
     bajas.push(firestore.collection("hubChatEstado").doc("vistos").onSnapshot(d=>{ try{ vistos=JSON.parse((d.data()||{}).j||"{}"); }catch(_){ vistos={}; } pintar(); },()=>{}));
     reloj=setInterval(pintar,60000); campana(); revisarVersion(); revisarAvisos();
   }
