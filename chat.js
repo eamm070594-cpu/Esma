@@ -5,7 +5,7 @@
   const COLORES={edgar:"#111827",ana_paula:"#db2777",grok_bot:"#7c3aed",claude:"#c2410c",gemini:"#1d4ed8",steve:"#047857",codex:"#be185d"};
   const GENTE={"4xBCCFal1iRdW9zTGoShgq8tlp53":"edgar","Ngs2VAvyH9MHFvQMM3EJAEfJmPa2":"ana_paula"};
   const MAX_TEXTO=4000, MAX_FOTO=650000;
-  const VERSION=13;
+  const VERSION=14;
   let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true, perfiles={}, rec=null; const pdfs={};
   const LLAVE="BNMPkT197eCr0vfs6bDlMZSz61gqWXvlrsSw8XMFonvZA46KnTPB39_R4OOAM4zXVji3nsi--muAUxMvpRExUh8", CTL="[[avisos]]", CLAVE_AV="esma_avisos"; let regSW=null;
 
@@ -47,7 +47,8 @@
     #chatNueva{display:block;width:100%;min-height:44px;border:0;background:var(--accent);color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer;}
     .cv{display:block;margin:4px 0 0 auto;padding:2px 0;border:0;background:none;color:inherit;opacity:.8;font:inherit;font-size:12px;line-height:1.5;text-align:right;cursor:pointer;} .cv span{display:block;}
     #chatCampana{display:flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--border);border-radius:20px;background:var(--card);color:var(--text);font:inherit;font-size:13px;cursor:pointer;} #chatCampana.falta{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;}
-    #chatUso{flex:none;width:40px;height:40px;margin-left:6px;border:1px solid var(--border);border-radius:20px;background:var(--card);font-size:16px;cursor:pointer;}
+    #chatUso,#chatLiga{flex:none;width:40px;height:40px;margin-left:6px;border:1px solid var(--border);border-radius:20px;background:var(--card);font-size:16px;cursor:pointer;}
+    #chatLigas{display:none;padding:4px 16px 14px;border-bottom:1px solid var(--border);background:var(--card);color:var(--text);font-size:15px;max-height:60vh;overflow-y:auto;} #chatLigas b{display:block;margin:12px 0 2px;font-size:13px;opacity:.75;} #chatLigas div{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border);} #chatLigas a{flex:1;min-height:44px;display:flex;align-items:center;color:var(--text);font-weight:600;text-decoration:none;} #chatLigas button{min-height:36px;padding:0 12px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text);font-size:13px;}
     #chatTokens{display:none;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--card);color:var(--text);font-size:14px;max-height:60vh;overflow-y:auto;} #chatTokens b{display:block;margin:8px 0 2px;} #chatTokens small{display:block;opacity:.75;font-size:12.5px;} #chatTokens .barra{height:8px;border-radius:4px;background:var(--border);overflow:hidden;margin:4px 0;} #chatTokens .barra i{display:block;height:100%;background:#1f9d55;} #chatTokens .barra i.medio{background:#d98a00;} #chatTokens .barra i.lleno{background:#d33;}
     #chatAvisos{display:none;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--card);} #chatAvisos p{margin:0 0 8px;font-size:14px;line-height:1.4;} #chatAvisos div{display:flex;flex-wrap:wrap;gap:8px;} #chatAvisos button{min-height:44px;padding:0 14px;border:1px solid var(--border);border-radius:22px;background:var(--bg);color:var(--text);font:inherit;font-size:14px;cursor:pointer;} #chatAvisos button.on{background:var(--accent);border-color:var(--accent);color:#fff;} #chatAvisos button:disabled{opacity:.5;}
     .cm.espera{opacity:.65;}
@@ -70,7 +71,7 @@
   function pagina(){
     if($c("page-chat")) return;
     const p=el("div","page"); p.id="page-chat";
-    p.innerHTML=`<div id="chatCaja"><div id="chatCab"><h1>Chat</h1><span id="chatEstado">Conectando…</span><button type="button" id="chatCampana" aria-expanded="false" aria-controls="chatAvisos">Avisos</button><button type="button" id="chatUso" aria-label="Uso de tokens" aria-expanded="false" aria-controls="chatTokens">📊</button></div><div id="chatAvisos"></div><div id="chatTokens"></div>
+    p.innerHTML=`<div id="chatCaja"><div id="chatCab"><h1>Chat</h1><span id="chatEstado">Conectando…</span><button type="button" id="chatCampana" aria-expanded="false" aria-controls="chatAvisos">Avisos</button><button type="button" id="chatLiga" aria-label="Ligas importantes de ESMA" aria-expanded="false" aria-controls="chatLigas">🔗</button><button type="button" id="chatUso" aria-label="Uso de tokens" aria-expanded="false" aria-controls="chatTokens">📊</button></div><div id="chatAvisos"></div><div id="chatTokens"></div><div id="chatLigas"></div>
       <div id="chatLista" aria-live="polite"></div>
       <div id="chatPie"><div id="chatAviso" role="alert"></div>
         <div id="chatPrev"><img alt="Foto por enviar"><span>Foto lista</span><button type="button" class="btn small" id="chatQuita">Quitar</button></div>
@@ -94,6 +95,7 @@
       try{ foto=await reducir(f); $c("chatPrev").style.display="flex"; $c("chatPrev").querySelector("img").src=foto; aviso(""); }
       catch(_){ aviso("No pude abrir esa foto. Prueba con otra."); } });
     $c("chatQuita").addEventListener("click",quitarFoto);
+    $c("chatLiga").addEventListener("click",()=>{ const a=$c("chatLigas"), v=a.style.display!=="block"; cerrarPanel(); cerrarTokens(); if(v) panelLigas(); a.style.display=v?"block":"none"; $c("chatLiga").setAttribute("aria-expanded",v); });
     $c("chatUso").addEventListener("click",()=>{ const a=$c("chatTokens"), v=a.style.display!=="block"; cerrarPanel(); a.style.display=v?"block":"none"; $c("chatUso").setAttribute("aria-expanded",v); if(v) panelTokens(); });
     $c("chatCampana").addEventListener("click",()=>{ const a=$c("chatAvisos"), v=a.style.display!=="block"; a.style.display=v?"block":"none"; $c("chatCampana").setAttribute("aria-expanded",v); if(v) panelAvisos(); });
     campana();
@@ -210,6 +212,19 @@
   const modoAv=()=>{ const g=guardado(), u=firebase.auth().currentUser; return puedeAvisar()&&Notification.permission==="granted"&&u&&g.uid===u.uid&&g.modo?g.modo:"apagados"; };
   const sw=()=>regSW||(regSW=navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).catch(e=>{ regSW=null; throw e; }));
   // El cuadro de avisos se cierra solo despues de elegir, o al tocar fuera.
+  // Ligas importantes de ESMA (Edgar, Hub #2455). Solo ligas publicas.
+  const LIGAS=[
+    ["Página nueva",[["Inicio","https://esma-web-next.vercel.app"],["Letreros","https://esma-web-next.vercel.app/letreros"],["Simulador de neón","https://esma-web-next.vercel.app/simulador-neon"],["Termos","https://esma-web-next.vercel.app/termos"],["Corte láser","https://esma-web-next.vercel.app/corte-laser"],["Regalos y fiestas","https://esma-web-next.vercel.app/regalos"],["Trabajos","https://esma-web-next.vercel.app/trabajos"]]],
+    ["Redes",[["Instagram","https://www.instagram.com/esma_industrial/"],["Facebook","https://www.facebook.com/share/19DCwQRxJ1/"],["TikTok","https://www.tiktok.com/@esma_industrial"]]],
+    ["WhatsApp para clientes",[["449 289 4246","https://wa.me/5214492894246"],["495 111 7411","https://wa.me/5214951117411"]]],
+    ["Trabajo",[["Aplicación de ESMA","https://eamm070594-cpu.github.io/Esma/"],["Página anterior","https://www.esma-industrial.com"]]]
+  ];
+  function panelLigas(){
+    const a=$c("chatLigas"); a.replaceChildren();
+    for(const [t,l] of LIGAS){ a.append(el("b","",t)); for(const [n,u] of l){ const d=el("div",""), x=el("a","",n), b=el("button","","Copiar"); x.href=u; x.target="_blank"; x.rel="noopener"; b.type="button"; b.setAttribute("aria-label","Copiar la liga: "+n); b.addEventListener("click",async()=>{ try{ await navigator.clipboard.writeText(u); b.textContent="Copiada"; }catch(_){ b.textContent="No se pudo"; } setTimeout(()=>b.textContent="Copiar",1800); }); d.append(x,b); a.append(d); } }
+  }
+  const cerrarLigas=()=>{ const a=$c("chatLigas"), b=$c("chatLiga"); if(a) a.style.display="none"; if(b) b.setAttribute("aria-expanded",false); };
+  document.addEventListener("pointerdown",e=>{ if(!e.target.closest||!e.target.closest("#chatLigas,#chatLiga")) cerrarLigas(); });
   // Uso de tokens: lo mide cada agente y lo manda la compu; aqui no se inventa nada.
   let tokens={};
   function panelTokens(){
