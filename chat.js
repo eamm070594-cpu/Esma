@@ -5,7 +5,7 @@
   const COLORES={edgar:"#111827",ana_paula:"#db2777",grok_bot:"#7c3aed",claude:"#c2410c",gemini:"#1d4ed8",steve:"#047857",codex:"#be185d"};
   const GENTE={"4xBCCFal1iRdW9zTGoShgq8tlp53":"edgar","Ngs2VAvyH9MHFvQMM3EJAEfJmPa2":"ana_paula"};
   const MAX_TEXTO=4000, MAX_FOTO=650000;
-  const VERSION=14;
+  const VERSION=15;
   let bajas=[], mensajes=[], enviando=[], foto="", yo="", montado=false, ultimoLatido=0, reloj=null, pegado=true, perfiles={}, rec=null; const pdfs={};
   const LLAVE="BNMPkT197eCr0vfs6bDlMZSz61gqWXvlrsSw8XMFonvZA46KnTPB39_R4OOAM4zXVji3nsi--muAUxMvpRExUh8", CTL="[[avisos]]", CLAVE_AV="esma_avisos"; let regSW=null;
 
@@ -215,12 +215,23 @@
   // Ligas importantes de ESMA (Edgar, Hub #2455). Solo ligas publicas.
   const LIGAS=[
     ["Página nueva",[["Inicio","https://esma-web-next.vercel.app"],["Letreros","https://esma-web-next.vercel.app/letreros"],["Simulador de neón","https://esma-web-next.vercel.app/simulador-neon"],["Termos","https://esma-web-next.vercel.app/termos"],["Corte láser","https://esma-web-next.vercel.app/corte-laser"],["Regalos y fiestas","https://esma-web-next.vercel.app/regalos"],["Trabajos","https://esma-web-next.vercel.app/trabajos"]]],
+    ["Catálogos para mandar",[["Catálogo general 2026","https://drive.google.com/file/d/1bhdq36C7msXg9-HUNoGPWW5npNsik36Z/view"],["Catálogo de termos 2027","https://esma-web-next.vercel.app/catalogos/termos-2027-v3.pdf"],["Modelos en MDF","https://esma-web-next.vercel.app/regalos"]]],
     ["Redes",[["Instagram","https://www.instagram.com/esma_industrial/"],["Facebook","https://www.facebook.com/share/19DCwQRxJ1/"],["TikTok","https://www.tiktok.com/@esma_industrial"]]],
     ["WhatsApp para clientes",[["449 289 4246","https://wa.me/5214492894246"],["495 111 7411","https://wa.me/5214951117411"]]],
-    ["Trabajo",[["Aplicación de ESMA","https://eamm070594-cpu.github.io/Esma/"],["Página anterior","https://www.esma-industrial.com"]]]
+    ["Trabajo",[["Aplicación de ESMA","https://eamm070594-cpu.github.io/Esma/"],["Página anterior","https://www.esma-industrial.com"]]],
+    ["Herramientas",[["Facturar en el SAT","https://portal.facturaelectronica.sat.gob.mx/"],["Publicaciones (Meta Business)","https://business.facebook.com/"],["Google Flow","https://flow.google.com/"]]]
   ];
+  // Cuentas de pago: NO van en este archivo (es publico). Llegan de la base privada, solo a quien entra al chat.
+  let pagos=[];
+  function panelPagos(a){
+    a.append(el("b","","Cuentas de pago")); if(!pagos.length){ const d=el("div",""); d.append(el("span","","Todavía no se agregan")); d.style.minHeight="44px"; a.append(d); return; }
+    const copia=(t,b)=>b.addEventListener("click",async()=>{ const o=b.dataset.t; try{ await navigator.clipboard.writeText(t); b.textContent="Copiado"; }catch(_){ b.textContent="No se pudo"; } setTimeout(()=>b.textContent=o,1800); });
+    const boton=(t,x)=>{ const b=el("button","",t); b.type="button"; b.dataset.t=t; copia(x,b); return b; };
+    for(const [n,v] of pagos){ const d=el("div",""), x=el("span",""); x.style.cssText="flex:1;min-width:0;padding:7px 0;overflow-wrap:anywhere;font-weight:600"; const s=el("small","",n); s.style.cssText="display:block;font-weight:400;opacity:.75"; x.append(s,document.createTextNode(v)); d.append(x,boton("Copiar",v)); a.append(d); }
+    const d=el("div",""); d.style.padding="8px 0"; d.append(boton("Copiar todos los datos",pagos.map(p=>p.join(": ")).join("\n"))); a.append(d);
+  }
   function panelLigas(){
-    const a=$c("chatLigas"); a.replaceChildren();
+    const a=$c("chatLigas"); a.replaceChildren(); panelPagos(a);
     for(const [t,l] of LIGAS){ a.append(el("b","",t)); for(const [n,u] of l){ const d=el("div",""), x=el("a","",n), b=el("button","","Copiar"); x.href=u; x.target="_blank"; x.rel="noopener"; b.type="button"; b.setAttribute("aria-label","Copiar la liga: "+n); b.addEventListener("click",async()=>{ try{ await navigator.clipboard.writeText(u); b.textContent="Copiada"; }catch(_){ b.textContent="No se pudo"; } setTimeout(()=>b.textContent="Copiar",1800); }); d.append(x,b); a.append(d); } }
   }
   const cerrarLigas=()=>{ const a=$c("chatLigas"), b=$c("chatLiga"); if(a) a.style.display="none"; if(b) b.setAttribute("aria-expanded",false); };
@@ -366,6 +377,7 @@
     bajas.push(firestore.collection("hubChatEntrada").where("uid","==",u.uid).onSnapshot(s=>{ enviando=s.docs.map(d=>d.data({serverTimestamps:"estimate"})).filter(d=>!esControl(d)).sort((a,b)=>(fecha(a.creado)||0)-(fecha(b.creado)||0)); pintar(); },sinPermiso));
     bajas.push(firestore.collection("hubChatEstado").doc("puente").onSnapshot(d=>{ const f=fecha((d.data()||{}).at); ultimoLatido=f?f.getTime():0; pintar(); },()=>{}));
     bajas.push(firestore.collection("hubChatEstado").doc("fotos").onSnapshot(d=>{ perfiles=d.data()||{}; pintar(); },()=>{}));
+    bajas.push(firestore.collection("hubChatEstado").doc("pagos").onSnapshot(d=>{ try{ pagos=JSON.parse((d.data()||{}).j||"[]"); }catch(_){ pagos=[]; } const a=$c("chatLigas"); if(a&&a.style.display==="block") panelLigas(); },()=>{}));
     bajas.push(firestore.collection("hubChatEstado").doc("tokens").onSnapshot(d=>{ try{ tokens=JSON.parse((d.data()||{}).j||"{}"); }catch(_){ tokens={}; } panelTokens(); },()=>{}));
     bajas.push(firestore.collection("hubChatEstado").doc("vistos").onSnapshot(d=>{ try{ vistos=JSON.parse((d.data()||{}).j||"{}"); }catch(_){ vistos={}; } pintar(); },()=>{}));
     reloj=setInterval(pintar,60000); campana(); revisarVersion(); revisarAvisos();
