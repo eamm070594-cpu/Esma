@@ -37,6 +37,7 @@
     .cPdf{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin-top:8px;padding:8px 12px;border:1px solid var(--accent);border-radius:10px;background:var(--bg);color:var(--text);font:inherit;font-size:14px;font-weight:600;text-align:left;text-decoration:none;cursor:pointer;overflow-wrap:anywhere;} .cPdf span{flex:1;min-width:0;} .cPdf i{font-style:normal;color:var(--accent);white-space:nowrap;}
     .cVid{position:relative;display:block;width:100%;max-width:300px;min-height:120px;margin-top:8px;padding:0;border:0;border-radius:10px;background:#111;color:#fff;font:inherit;cursor:pointer;overflow:hidden;} .cm .cVid img{margin:0;width:100%;max-height:300px;object-fit:cover;opacity:.8;} .cVid span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.72);border-radius:22px;padding:10px 16px;font-size:14px;font-weight:600;white-space:nowrap;}
     #chatVideo{position:fixed;inset:0;z-index:9999;background:#000;display:flex;align-items:center;justify-content:center;} #chatVideo video{width:100%;height:100%;object-fit:contain;} #chatVideo button{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:1;min-height:44px;padding:0 18px;border:0;border-radius:22px;background:rgba(255,255,255,.92);color:#111;font:inherit;font-weight:600;cursor:pointer;}
+    .cv{display:block;margin:4px 0 0 auto;padding:2px 0;border:0;background:none;color:inherit;opacity:.8;font:inherit;font-size:12px;line-height:1.5;text-align:right;cursor:pointer;} .cv span{display:block;}
     #chatCampana{display:flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--border);border-radius:20px;background:var(--card);color:var(--text);font:inherit;font-size:13px;cursor:pointer;} #chatCampana.falta{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;}
     #chatAvisos{display:none;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--card);} #chatAvisos p{margin:0 0 8px;font-size:14px;line-height:1.4;} #chatAvisos div{display:flex;flex-wrap:wrap;gap:8px;} #chatAvisos button{min-height:44px;padding:0 14px;border:1px solid var(--border);border-radius:22px;background:var(--bg);color:var(--text);font:inherit;font-size:14px;cursor:pointer;} #chatAvisos button.on{background:var(--accent);border-color:var(--accent);color:#fff;} #chatAvisos button:disabled{opacity:.5;}
     .cm.espera{opacity:.65;}
@@ -194,6 +195,9 @@
   const guardado=()=>{ try{ return JSON.parse(localStorage.getItem(CLAVE_AV))||{}; }catch(_){ return {}; } };
   const modoAv=()=>{ const g=guardado(), u=firebase.auth().currentUser; return puedeAvisar()&&Notification.permission==="granted"&&u&&g.uid===u.uid&&g.modo?g.modo:"apagados"; };
   const sw=()=>regSW||(regSW=navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).catch(e=>{ regSW=null; throw e; }));
+  // El cuadro de avisos se cierra solo despues de elegir, o al tocar fuera.
+  let tPanel=0; const cerrarPanel=()=>{ clearTimeout(tPanel); const a=$c("chatAvisos"), b=$c("chatCampana"); if(a) a.style.display="none"; if(b) b.setAttribute("aria-expanded",false); };
+  document.addEventListener("pointerdown",e=>{ if(!e.target.closest||!e.target.closest("#chatAvisos,#chatCampana")) cerrarPanel(); });
   function campana(){ const b=$c("chatCampana"); if(!b) return; const on=modoAv()!=="apagados"; b.textContent=on?"🔔 Avisos":"🔔 Activar avisos"; b.classList.toggle("falta",!on); }
   function panelAvisos(msg){
     const a=$c("chatAvisos"); a.replaceChildren(); const p=t=>a.append(el("p","",t));
@@ -211,11 +215,11 @@
       // El permiso se pide directo en el toque: iPhone lo exige.
       if(modo!=="apagados"&&Notification.permission!=="granted"&&await Notification.requestPermission()!=="granted"){ panelAvisos("No diste permiso. Toca una opción y elige “Permitir”."); return; }
       const reg=await sw(); let s=await reg.pushManager.getSubscription();
-      if(modo==="apagados"){ if(s){ await anotarAv(s,modo); await s.unsubscribe(); } localStorage.removeItem(CLAVE_AV); campana(); panelAvisos("Avisos apagados en este aparato."); return; }
+      if(modo==="apagados"){ if(s){ await anotarAv(s,modo); await s.unsubscribe(); } localStorage.removeItem(CLAVE_AV); campana(); panelAvisos("Avisos apagados en este aparato."); tPanel=setTimeout(cerrarPanel,2500); return; }
       if(!s) s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes(LLAVE)});
       await anotarAv(s,modo);
       localStorage.setItem(CLAVE_AV,JSON.stringify({uid:firebase.auth().currentUser.uid,modo,fin:s.endpoint}));
-      campana(); panelAvisos(vivo()?"Listo. En unos segundos te llega un aviso de prueba.":"Guardado. Empieza cuando la compu esté prendida.");
+      campana(); panelAvisos(vivo()?"Listo. En unos segundos te llega un aviso de prueba.":"Guardado. Empieza cuando la compu esté prendida."); tPanel=setTimeout(cerrarPanel,2500);
     }catch(e){ console.error("avisos:",e&&(e.code||e.name||e.message)); panelAvisos("No se pudieron activar. Revisa tu internet y vuelve a intentar."); }
   }
   // Si el celular cambió su dirección de avisos, se registra otra vez sin molestar.
@@ -234,19 +238,44 @@
     (m.pdfs||[]).map(botonPdf).filter(Boolean).forEach(b=>d.append(b));
     (m.videos||[]).map(botonVideo).filter(Boolean).forEach(b=>d.append(b));
     (m.archivos||[]).forEach(a=>d.append(el("small","","📎 "+a+" · está en la compu")));
+    if(mio&&!espera){ const v=lineaVisto(m); if(v) d.append(v); }
     const quien=espera?yo:m.autor, f=perfiles[quien]; let c;
     if(fotoSegura(f)){ c=el("img","cp"); c.alt=""; c.src=f; }
     else { c=el("span","cp",(espera?"Tú":(m.nombre||"?")).charAt(0).toUpperCase()); c.style.background=COLORES[quien]||"#64748b"; }
     if(espera) d.append(el("small","",vivo()?"Enviando…":"Guardado. Llega cuando la compu esté prendida."));
     const fila=el("div","cf"+(mio?" mio":"")); fila.append(c,d); return fila;
   }
+  // Visto por: quien ya vio cada mensaje (lo manda la compu) y hasta donde vio esta persona.
+  const VIS="[[visto]]", NOMBRES={edgar:"Edgar",ana_paula:"Ana Paula",pipilin:"Pipilín",grok_bot:"Layla",claude:"Luck"};
+  const esControl=d=>{ const t=String(d.texto||""); return t.startsWith(CTL)||t.startsWith(VIS); };
+  let vistos={}, vistoMandado=0, tVisto=0; const abiertosVisto=new Set();
+  function lineaVisto(m){
+    const q=vistos[m.num]; if(!q) return null;
+    const si=Object.keys(NOMBRES).filter(k=>k!==m.autor&&k in q);
+    const debe=["edgar","ana_paula"].concat(/@(layla|grok_?bot)(?!\w)/i.test(m.texto||"")?["grok_bot"]:[],/@(luck|jarvis|claude|cloud)(?!\w)/i.test(m.texto||"")?["claude"]:[]);
+    const no=debe.filter(k=>k!==m.autor&&!(k in q)), ab=abiertosVisto.has(m.num), b=el("button","cv"); b.type="button"; b.setAttribute("aria-expanded",ab);
+    const f=k=>NOMBRES[k]+(q[k]?" "+new Date(q[k]).toLocaleTimeString("es-MX",{hour:"numeric",minute:"2-digit"}):"");
+    if(ab){ b.append(el("span","","Visto por"),...si.map(k=>el("span","","✓✓ "+f(k))),...no.map(k=>el("span","","Falta: "+NOMBRES[k]))); if(!si.length) b.append(el("span","","Nadie todavía")); }
+    else b.textContent=si.length?"✓✓ Visto por "+si.map(f).join(", "):"✓ Enviado";
+    b.addEventListener("click",()=>{ ab?abiertosVisto.delete(m.num):abiertosVisto.add(m.num); pintar(); }); return b;
+  }
+  function marcarVisto(){
+    clearTimeout(tVisto); tVisto=setTimeout(async()=>{
+      const p=$c("chatLista"), u=firebase.auth().currentUser, n=mensajes.length?mensajes[mensajes.length-1].num:0;
+      if(!p||!p.offsetParent||!u||!yo||document.hidden||!pegado||n<=vistoMandado) return;
+      const antes=vistoMandado; vistoMandado=n;
+      if((vistos[n]||{})[yo]!==undefined) return;
+      try{ await firestore.collection("hubChatEntrada").add({uid:u.uid,texto:VIS+n,creado:firebase.firestore.FieldValue.serverTimestamp()}); }catch(_){ vistoMandado=antes; }
+    },1200);
+  }
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) marcarVisto(); });
   const vivo=()=>Date.now()-ultimoLatido<180000;
   function pintar(){
     const l=$c("chatLista"); if(!l) return;
     const antes=l.scrollTop;
     l.replaceChildren(...mensajes.map(m=>burbuja(m,false)),...enviando.map(m=>burbuja(m,true)));
     if(!mensajes.length&&!enviando.length) l.append(el("p","","Todavía no hay mensajes."));
-    l.scrollTop=pegado?l.scrollHeight:antes;
+    l.scrollTop=pegado?l.scrollHeight:antes; marcarVisto();
     const e=$c("chatEstado"); e.textContent=vivo()?"En línea":"La compu está apagada"; e.className=vivo()?"ok":"mal";
   }
   function sinPermiso(e){
@@ -257,10 +286,11 @@
     if(bajas.length) return;
     const u=firebase.auth().currentUser; if(!u) return;
     yo=GENTE[u.uid]||""; if(!yo) return sinPermiso({code:"sin-acceso"}); // el permiso real lo dan las reglas de Firestore
-    bajas.push(firestore.collection("hubChat").orderBy("num","desc").limit(80).onSnapshot(s=>{ mensajes=s.docs.map(d=>d.data()).filter(d=>!String(d.texto||"").startsWith(CTL)).reverse(); pintar(); },sinPermiso));
-    bajas.push(firestore.collection("hubChatEntrada").where("uid","==",u.uid).onSnapshot(s=>{ enviando=s.docs.map(d=>d.data({serverTimestamps:"estimate"})).filter(d=>!String(d.texto||"").startsWith(CTL)).sort((a,b)=>(fecha(a.creado)||0)-(fecha(b.creado)||0)); pintar(); },sinPermiso));
+    bajas.push(firestore.collection("hubChat").orderBy("num","desc").limit(80).onSnapshot(s=>{ mensajes=s.docs.map(d=>d.data()).filter(d=>!esControl(d)).reverse(); pintar(); },sinPermiso));
+    bajas.push(firestore.collection("hubChatEntrada").where("uid","==",u.uid).onSnapshot(s=>{ enviando=s.docs.map(d=>d.data({serverTimestamps:"estimate"})).filter(d=>!esControl(d)).sort((a,b)=>(fecha(a.creado)||0)-(fecha(b.creado)||0)); pintar(); },sinPermiso));
     bajas.push(firestore.collection("hubChatEstado").doc("puente").onSnapshot(d=>{ const f=fecha((d.data()||{}).at); ultimoLatido=f?f.getTime():0; pintar(); },()=>{}));
     bajas.push(firestore.collection("hubChatEstado").doc("fotos").onSnapshot(d=>{ perfiles=d.data()||{}; pintar(); },()=>{}));
+    bajas.push(firestore.collection("hubChatEstado").doc("vistos").onSnapshot(d=>{ try{ vistos=JSON.parse((d.data()||{}).j||"{}"); }catch(_){ vistos={}; } pintar(); },()=>{}));
     reloj=setInterval(pintar,60000); campana(); revisarAvisos();
   }
   function desconectar(){ callar(); bajas.forEach(f=>f()); bajas=[]; clearInterval(reloj); }
